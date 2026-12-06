@@ -43,6 +43,8 @@ export interface CheckoutResult {
 
 export interface PaymentStatusView {
   token: string;
+  /** reference_id enviado à WiPay (o cliente vê-o na página da WiPay) */
+  reference: string;
   status: TxStatus;
   statusReason?: string | null;
   message: string;
@@ -182,6 +184,7 @@ export class WipayService {
     const paid = await this.transactions.count({ where: { orderId: order.id, status: TxStatus.Accepted } });
     return {
       token: tx.publicToken,
+      reference: tx.referenceId,
       status: tx.status,
       statusReason: tx.statusReason,
       message: this.statusMessage(tx),
