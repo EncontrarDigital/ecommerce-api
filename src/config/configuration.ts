@@ -53,6 +53,7 @@ export default () => ({
     paymentMethodName: process.env.WIPAY_PAYMENT_METHOD_NAME,
     paymentWindowMinutes: process.env.WIPAY_PAYMENT_WINDOW_MINUTES,
     attemptTtlMinutes: process.env.WIPAY_ATTEMPT_TTL_MINUTES,
+    unansweredWindowMinutes: process.env.WIPAY_UNANSWERED_WINDOW_MINUTES,
   },
   firebase: {
     serviceAccount: process.env.FIREBASE_SERVICE_ACCOUNT,

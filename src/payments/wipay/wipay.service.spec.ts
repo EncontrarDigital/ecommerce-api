@@ -13,6 +13,7 @@ const config: WipayConfig = {
   returnUrl: 'https://staging.example/pagamento',
   paymentMethodName: 'wipay',
   paymentWindowMinutes: 30,
+  unansweredWindowMinutes: 120,
   attemptTtlMinutes: 15,
   currency: 'aoa',
 };
@@ -266,26 +267,48 @@ describe('WipayService', () => {
   });
 
   describe('cancelUnpaidOrders', () => {
-    it('cancela encomendas sem pagamento e devolve o stock', async () => {
+    const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000);
+    beforeEach(() => {
       const candidatesQb: any = {};
       ['innerJoin', 'where', 'andWhere', 'select'].forEach((m) => (candidatesQb[m] = jest.fn(() => candidatesQb)));
       candidatesQb.getMany = jest.fn(async () => [{ id: 42 }]);
       orderRepo.createQueryBuilder = jest.fn(() => candidatesQb);
+    });
 
+    it('30 min sem pagamento (sem tentativa ou rejeitada): cancela e devolve o stock', async () => {
+      order = makeOrder({ created: minutesAgo(31) });
+      transactions.find.mockResolvedValue([makeTx({ status: TxStatus.Rejected, callbackCount: 1 })]);
       await expect(service.cancelUnpaidOrders()).resolves.toBe(1);
       expect(productsService.updateProductsStocks).toHaveBeenCalledWith('add', order.items);
       expect(paymentRepo.update).toHaveBeenCalledWith(7, { paymentStatus: 'expired' });
     });
 
-    it('não cancela se houver tentativa em curso ou já paga', async () => {
-      const candidatesQb: any = {};
-      ['innerJoin', 'where', 'andWhere', 'select'].forEach((m) => (candidatesQb[m] = jest.fn(() => candidatesQb)));
-      candidatesQb.getMany = jest.fn(async () => [{ id: 42 }]);
-      orderRepo.createQueryBuilder = jest.fn(() => candidatesQb);
-      transactions.count.mockResolvedValue(1);
+    it('tentativa sem resposta da WiPay (ex.: referência): espera até 2 h', async () => {
+      order = makeOrder({ created: minutesAgo(40) });
+      transactions.find.mockResolvedValue([makeTx({ status: TxStatus.Expired, callbackCount: 0 })]);
+      await expect(service.cancelUnpaidOrders()).resolves.toBe(0);
 
+      order = makeOrder({ created: minutesAgo(121) });
+      await expect(service.cancelUnpaidOrders()).resolves.toBe(1);
+    });
+
+    it('não cancela se estiver paga ou com tentativa em curso', async () => {
+      order = makeOrder({ created: minutesAgo(200) });
+      transactions.find.mockResolvedValue([makeTx({ status: TxStatus.Accepted, callbackCount: 1 })]);
+      await expect(service.cancelUnpaidOrders()).resolves.toBe(0);
+      transactions.find.mockResolvedValue([makeTx({ status: TxStatus.Pending, callbackCount: 0 })]);
       await expect(service.cancelUnpaidOrders()).resolves.toBe(0);
       expect(productsService.updateProductsStocks).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('paymentDeadline', () => {
+    it('30 min por defeito, 2 h com tentativa sem resposta', () => {
+      const created = new Date('2026-12-06T10:00:00Z');
+      const o = makeOrder({ created });
+      expect(service.paymentDeadline(o, []).toISOString()).toBe('2026-12-06T10:30:00.000Z');
+      expect(service.paymentDeadline(o, [makeTx({ status: TxStatus.Rejected, callbackCount: 1 })]).toISOString()).toBe('2026-12-06T10:30:00.000Z');
+      expect(service.paymentDeadline(o, [makeTx({ status: TxStatus.Expired, callbackCount: 0 })]).toISOString()).toBe('2026-12-06T12:00:00.000Z');
     });
   });
 });
