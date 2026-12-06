@@ -115,4 +115,13 @@ export class PaymentTransaction {
 
   @Column({ type: 'varchar', length: 255, nullable: true })
   reviewReason?: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  resolvedAt?: Date | null;
+
+  @Column({ type: 'varchar', length: 120, nullable: true })
+  resolvedBy?: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  resolutionNote?: string | null;
 }

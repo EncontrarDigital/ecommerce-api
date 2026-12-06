@@ -7,6 +7,8 @@ import { WipayClient } from './wipay/wipay.client';
 import { WipaySignatureVerifier } from './wipay/wipay.signature';
 import { WipayService } from './wipay/wipay.service';
 import { WipayController, WipayWebhookController } from './wipay/wipay.controller';
+import { PaymentsAdminService } from './admin/payments-admin.service';
+import { PaymentsAdminController } from './admin/payments-admin.controller';
 import { OrdersModule } from '../sales/orders/orders.module';
 import { ProductsModule } from '../catalog/products/products.module';
 
@@ -17,8 +19,9 @@ import { ProductsModule } from '../catalog/products/products.module';
     WipayClient,
     WipaySignatureVerifier,
     WipayService,
+    PaymentsAdminService,
   ],
-  controllers: [WipayController, WipayWebhookController],
+  controllers: [WipayController, WipayWebhookController, PaymentsAdminController],
   exports: [WipayService],
 })
 export class PaymentsModule {}
