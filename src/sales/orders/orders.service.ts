@@ -431,11 +431,16 @@ export class OrdersService {
         order.user &&
         [Role.Admin, Role.Manager, Role.Sales].includes(order.user.role),
       );
+      // getProduct já traz a promoção ativa: a encomenda grava o preço que o cliente viu
+      const price =
+        product.hasActivePromotion && typeof product.promotionalPrice === 'number'
+          ? product.promotionalPrice
+          : product.price;
       res.push({
         product,
         quantity: item.quantity,
-        price: product.price,
-        total: product.price * item.quantity, // Aqui você adiciona o total calculado
+        price,
+        total: price * item.quantity,
       } as OrderItemWithTotal);
     }
     return res;
