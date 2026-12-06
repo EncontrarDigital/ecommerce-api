@@ -127,6 +127,11 @@ export class WipayService {
       return { checkoutUrl: open.checkoutUrl as string, token: open.publicToken, expiresAt: open.expiresAt };
     }
 
+    // A WiPay assina o callback com o token de assinatura mais recente: garantir que já existe e está guardado
+    await this.signature.prepare().catch((error: Error) =>
+      this.logger.error(`Token de assinatura WiPay indisponível: ${error.message}`),
+    );
+
     const amount = this.orderAmount(order);
     const tx = this.transactions.create({
       orderId: order.id,
