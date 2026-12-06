@@ -1,3 +1,5 @@
+import { Role } from '../users/models/role.enum';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { Controller, Post, Get, Body, Param, Req, Put } from '@nestjs/common';
 import { ChatService } from './chat.service';
 import { ChatRequestDto, ChatResponseDto } from './dto/chat.dto';
@@ -11,6 +13,7 @@ export class ChatController {
     return this.chatService.getConfig();
   }
 
+  @Roles(Role.Admin)
   @Put('config')
   async updateConfig(@Body() config: any) {
     return this.chatService.updateConfig(config);

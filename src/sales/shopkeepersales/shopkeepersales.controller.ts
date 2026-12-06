@@ -1,3 +1,5 @@
+import { Role } from '../../users/models/role.enum';
+import { Roles } from '../../auth/decorators/roles.decorator';
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query, UseGuards, UnauthorizedException } from '@nestjs/common';
 import { ApiTags, ApiOkResponse, ApiCreatedResponse, ApiNotFoundResponse, ApiBadRequestResponse } from '@nestjs/swagger';
 import { ShopkeeperSalesService } from './shopkeepersales.service';
@@ -14,6 +16,7 @@ import { SessionAuthGuard } from '../../auth/guards/session-auth.guard';
 export class ShopkeeperSalesController {
   constructor(private readonly shopkeeperSalesService: ShopkeeperSalesService) {}
 
+  @Roles(Role.Admin, Role.Manager, Role.Sales)
   @Post()
   @ApiCreatedResponse({ type: ShopkeeperSale, description: 'ShopkeeperSale created' })
   @ApiBadRequestResponse({ description: 'Invalid data' })
@@ -21,12 +24,14 @@ export class ShopkeeperSalesController {
     return this.shopkeeperSalesService.create(createDto);
   }
 
+  @Roles(Role.Admin, Role.Manager, Role.Sales)
   @Get()
   @ApiOkResponse({ type: [ShopkeeperSale], description: 'List of all ShopkeeperSales' })
   async findAll(@Query() filters: ShopkeeperSaleFilterDto): Promise<ShopkeeperSale[]> {
     return this.shopkeeperSalesService.findAll(filters);
   }
 
+  @Roles(Role.Admin, Role.Manager, Role.Sales)
   @Get(':id')
   @ApiOkResponse({ type: ShopkeeperSale, description: 'ShopkeeperSale with given id' })
   @ApiNotFoundResponse({ description: 'ShopkeeperSale not found' })
@@ -34,6 +39,7 @@ export class ShopkeeperSalesController {
     return this.shopkeeperSalesService.findOne(id);
   }
 
+  @Roles(Role.Admin, Role.Manager, Role.Sales)
   @Patch(':id')
   @ApiOkResponse({ type: ShopkeeperSale, description: 'ShopkeeperSale updated' })
   @ApiBadRequestResponse({ description: 'Invalid data' })
@@ -45,6 +51,7 @@ export class ShopkeeperSalesController {
     return this.shopkeeperSalesService.update(id, updateDto);
   }
 
+  @Roles(Role.Admin, Role.Manager, Role.Sales)
   @Delete(':id')
   @ApiOkResponse({ description: 'ShopkeeperSale deleted' })
   @ApiNotFoundResponse({ description: 'ShopkeeperSale not found' })

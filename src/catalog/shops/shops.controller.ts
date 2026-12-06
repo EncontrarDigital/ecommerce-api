@@ -31,6 +31,7 @@ import { ShopsService } from './shops.service';
 export class ShopsController {
   constructor(private readonly shopsService: ShopsService) {}
 
+  @Roles(Role.Admin)
   @Post()
   @ApiCreatedResponse({ type: Shop, description: 'Shop created' })
   @ApiBadRequestResponse({ description: 'Invalid shop data' })
@@ -58,8 +59,8 @@ export class ShopsController {
     return this.shopsService.getShop(id);
   }
 
+  @Roles(Role.Admin)
   @Patch('/:id')
-  // @Roles(Role.Admin, Role.Manager, Role.Sales)
   @ApiBadRequestResponse({ description: 'Invalid shop data' })
   @ApiNotFoundResponse({ description: 'Shop not found' })
   // @ApiUnauthorizedResponse({ description: 'User not logged in' })

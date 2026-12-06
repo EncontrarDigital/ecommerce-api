@@ -1,3 +1,4 @@
+import { Role } from '../users/models/role.enum';
 import {
   Body,
   Controller,
@@ -27,8 +28,8 @@ import {
 export class CodesController {
   constructor(private readonly codesService: CodesService) {}
 
+  @Roles(Role.Admin)
   @Get()
-  // @Roles(Role.Admin)
   @ApiOkResponse({
     type: [Code],
     description: 'List of all codes',
@@ -38,8 +39,8 @@ export class CodesController {
     return this.codesService.getCodes();
   }
 
+  @Roles(Role.Admin)
   @Get('/:id')
-  // @Roles(Role.Admin)
   @ApiOkResponse({
     type: Code,
     description: 'Code with given id',
@@ -49,8 +50,8 @@ export class CodesController {
     return await this.codesService.getCode(id);
   }
 
+  @Roles(Role.Admin)
   @Patch('/:id')
-  // @Roles(Role.Admin)
   @ApiOkResponse({
     type: Code,
     description: 'Code successfully updated',
@@ -65,8 +66,8 @@ export class CodesController {
     return await this.codesService.updateCode(id, update);
   }
 
+  @Roles(Role.Admin)
   @Delete('/:id')
-  // @Roles(Role.Admin)
   @ApiOkResponse({
     description: 'Code successfully deleted',
   })

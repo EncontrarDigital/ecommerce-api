@@ -40,8 +40,8 @@ export class UsersController {
     return this.usersService.getUser(user.id);
   }
 
+  @Roles(Role.Admin)
   @Get()
-  // @Roles(Role.Admin)
   @ApiOkResponse({
     type: [User],
     description: 'List of all users',
@@ -51,8 +51,8 @@ export class UsersController {
       return this.usersService.getUsers(role);
     }
 
+  @Roles(Role.Admin)
   @Get('/:id')
-  // @Roles(Role.Admin)
   @ApiOkResponse({
     type: User,
     description: 'User with given id',
@@ -62,8 +62,8 @@ export class UsersController {
     return await this.usersService.getUser(id);
   }
 
+  @Roles(Role.Admin)
   @Patch('/:id')
-  // @Roles(Role.Admin)
   @ApiOkResponse({
     type: User,
     description: 'User successfully updated',
@@ -78,8 +78,8 @@ export class UsersController {
     return await this.usersService.updateUser(id, update);
   }
 
+  @Roles(Role.Admin)
   @Delete('/:id')
-  // @Roles(Role.Admin)
   @ApiOkResponse({
     description: 'User successfully deleted',
   })

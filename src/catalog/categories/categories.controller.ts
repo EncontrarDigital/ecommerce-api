@@ -58,8 +58,8 @@ export class CategoriesController {
     return await this.categoriesService.getCategory(id);
   }
 
+  @Roles(Role.Admin, Role.Manager)
   @Post()
-  // @Roles(Role.Admin, Role.Manager)
   // @ApiUnauthorizedResponse({ description: 'User not logged in' })
   // @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiCreatedResponse({ type: Category, description: 'Category created' })
@@ -68,8 +68,8 @@ export class CategoriesController {
     return await this.categoriesService.createCategory(category);
   }
 
+  @Roles(Role.Admin, Role.Manager)
   @Patch('/:id')
-  // @Roles(Role.Admin, Role.Manager)
   // @ApiUnauthorizedResponse({ description: 'User not logged in' })
   // @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiBadRequestResponse({ description: 'Invalid category data' })
@@ -82,8 +82,8 @@ export class CategoriesController {
     return await this.categoriesService.updateCategory(id, category);
   }
 
+  @Roles(Role.Admin, Role.Manager)
   @Delete('/:id')
-  // @Roles(Role.Admin, Role.Manager)
   // @ApiUnauthorizedResponse({ description: 'User not logged in' })
   // @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiOkResponse({ type: Category, description: 'Category deleted' })
@@ -133,8 +133,8 @@ export class CategoriesController {
     return await this.categoriesService.getCategoryProductsPaginated(id, page, limit);
   }
 
+  @Roles(Role.Admin, Role.Manager)
   @Post('/:id/products')
-  // @Roles(Role.Admin, Role.Manager)
   // @ApiUnauthorizedResponse({ description: 'User not logged in' })
   // @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiNotFoundResponse({ description: 'Category not found' })
@@ -158,8 +158,8 @@ export class CategoriesController {
     return await this.categoriesService.addCategoryProduct(id, productId);
   }
 
+  @Roles(Role.Admin, Role.Manager)
   @Delete('/:id/products/:productId')
-  // @Roles(Role.Admin, Role.Manager)
   // @ApiUnauthorizedResponse({ description: 'User not logged in' })
   // @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiNotFoundResponse({ description: 'Category not found' })

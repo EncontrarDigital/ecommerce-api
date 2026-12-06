@@ -1,3 +1,5 @@
+import { Role } from '../users/models/role.enum';
+import { Roles } from '../auth/decorators/roles.decorator';
 import {
   Body,
   Controller,
@@ -70,6 +72,7 @@ export class AddressController {
     };
   }
 
+  @Roles(Role.Admin)
   @Post()
   @ApiCreatedResponse({ type: Address, description: 'Address created' })
   @ApiBadRequestResponse({ description: 'Invalid address data' })
@@ -82,6 +85,7 @@ export class AddressController {
     };
   }
 
+  @Roles(Role.Admin)
   @Patch('/:id')
   @ApiBadRequestResponse({ description: 'Invalid address data' })
   @ApiOkResponse({ type: Address, description: 'Address updated' })
@@ -98,6 +102,7 @@ export class AddressController {
     };
   }
 
+  @Roles(Role.Admin)
   @Delete('/:id')
   @ApiOkResponse({ type: Address, description: 'Address deleted' })
   @ApiNotFoundResponse({ description: 'Address not found' })
