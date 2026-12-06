@@ -70,6 +70,12 @@ export class WipayClient {
     return request;
   }
 
+  /** Pede SEMPRE um token novo de assinatura (cada pedido invalida o anterior na WiPay): usar só via WipayTokenStore */
+  async requestSignatureToken(): Promise<{ token: string; expiresAt: number }> {
+    const token = await this.requestToken('signature');
+    return { token, expiresAt: this.tokens.get('signature')?.expiresAt ?? Date.now() + 86_400_000 };
+  }
+
   async createPayment(payload: WipayPaymentRequest): Promise<WipayPaymentResult> {
     let token = await this.getToken('payment');
     let res = await this.post('/v1/hosts/payments', payload, token);

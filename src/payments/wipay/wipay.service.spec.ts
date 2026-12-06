@@ -94,7 +94,7 @@ describe('WipayService', () => {
       getRepository: jest.fn((entity: any) => (entity.name === 'OrderPayment' ? paymentRepo : orderRepo)),
     };
     client = { isConfigured: jest.fn(() => true), createPayment: jest.fn() };
-    signature = { verify: jest.fn(async () => true) };
+    signature = { verify: jest.fn(async () => true), prepare: jest.fn(async () => undefined) };
     ordersService = { getOrder: jest.fn(async () => order), sendOrderPlacedNotifications: jest.fn(async () => undefined) };
     productsService = {
       checkProductsStocks: jest.fn(async () => true),
