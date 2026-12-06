@@ -53,8 +53,8 @@ export class FaqsController {
     return await this.faqsService.getFaq(id);
   }
 
+  @Roles(Role.Admin, Role.Manager)
   @Post()
-  // @Roles(Role.Admin, Role.Manager)
   // @ApiUnauthorizedResponse({ description: 'User not logged in' })
   // @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiCreatedResponse({ type: Faq, description: 'Faq created' })
@@ -63,8 +63,8 @@ export class FaqsController {
     return this.faqsService.createFaq(Faq);
   }
 
+  @Roles(Role.Admin, Role.Manager)
   @Patch('/:id')
-  // @Roles(Role.Admin, Role.Manager)
   // @ApiUnauthorizedResponse({ description: 'User not logged in' })
   // @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiOkResponse({ type: Faq, description: 'Faq updated' })
@@ -77,8 +77,8 @@ export class FaqsController {
     return await this.faqsService.updateFaq(id, Faq);
   }
 
+  @Roles(Role.Admin, Role.Manager)
   @Delete('/:id')
-  // @Roles(Role.Admin, Role.Manager)
   // @ApiUnauthorizedResponse({ description: 'User not logged in' })
   // @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiNotFoundResponse({ description: 'Faq not found' })

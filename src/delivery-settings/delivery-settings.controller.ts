@@ -1,3 +1,5 @@
+import { Role } from '../users/models/role.enum';
+import { Roles } from '../auth/decorators/roles.decorator';
 import {
   Body,
   Controller,
@@ -47,6 +49,7 @@ export class DeliverySettingsController {
     };
   }
 
+  @Roles(Role.Admin)
   @Put('/:key')
   @ApiBadRequestResponse({ description: 'Invalid setting value' })
   @ApiOkResponse({

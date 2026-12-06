@@ -71,8 +71,8 @@ export class CategoryPhotosController {
     res.send(Buffer.from(byteArray));
   }
 
+  @Roles(Role.Admin, Role.Manager)
   @Post('photos')
-  // @Roles(Role.Admin, Role.Manager, Role.Sales)
   @ApiUnauthorizedResponse({ description: 'User not logged in' })
   @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiNotFoundResponse({ description: 'Category not found' })
@@ -98,8 +98,8 @@ export class CategoryPhotosController {
     return await this.categoryPhotosService.addCategoryPhoto(id, fileDTO);
   }
 
+  @Roles(Role.Admin, Role.Manager)
   @Delete('photos/:photoId')
-  // @Roles(Role.Admin, Role.Manager, Role.Sales)
   @ApiUnauthorizedResponse({ description: 'User not logged in' })
   @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiNotFoundResponse({ description: 'Category not found' })

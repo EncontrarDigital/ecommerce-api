@@ -14,6 +14,7 @@ export class OperationLogController {
     private readonly usersService: UsersService,
   ) {}
 
+  @Roles(Role.Admin)
   @Get()
   @ApiOperation({ summary: 'Get all operation logs' })
   @ApiOkResponse({ description: 'List of all operation logs' })
@@ -28,6 +29,7 @@ export class OperationLogController {
     }));
   }
 
+  @Roles(Role.Admin)
   @Get(':id')
   @ApiOperation({ summary: 'Get a specific operation log by ID' })
   @ApiOkResponse({ description: 'Operation log found' })
@@ -43,6 +45,7 @@ export class OperationLogController {
     return { ...log, userName };
   }
 
+  @Roles(Role.Admin)
   @Get('users/session')
   @ApiOperation({ summary: 'Get all user session logs (log in/log out)' })
   @ApiOkResponse({ description: 'List of all user session logs' })

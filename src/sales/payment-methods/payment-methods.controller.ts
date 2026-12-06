@@ -37,8 +37,8 @@ export class PaymentMethodsController {
     return this.paymentMethodsService.getMethods();
   }
 
+  @Roles(Role.Admin)
   @Post()
-  // @Roles(Role.Admin)
   // @ApiUnauthorizedResponse({ description: 'User not logged in' })
   // @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiBadRequestResponse({ description: 'Invalid payment method data' })
@@ -52,8 +52,8 @@ export class PaymentMethodsController {
     return this.paymentMethodsService.createMethod(methodData);
   }
 
+  @Roles(Role.Admin)
   @Put(':id')
-  // @Roles(Role.Admin)
   // @ApiUnauthorizedResponse({ description: 'User not logged in' })
   // @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiNotFoundResponse({ description: 'Payment method not found' })
@@ -66,8 +66,8 @@ export class PaymentMethodsController {
     return await this.paymentMethodsService.updateMethod(id, methodData);
   }
 
+  @Roles(Role.Admin)
   @Delete(':id')
-  // @Roles(Role.Admin)
   // @ApiUnauthorizedResponse({ description: 'User not logged in' })
   // @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiNotFoundResponse({ description: 'Payment method not found' })

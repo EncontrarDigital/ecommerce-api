@@ -38,8 +38,8 @@ export class DeliveryMethodsController {
     return this.deliveryMethodsService.getMethods();
   }
 
+  @Roles(Role.Admin)
   @Post()
-  // @Roles(Role.Admin)
   // @ApiUnauthorizedResponse({ description: 'User not logged in' })
   // @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiBadRequestResponse({ description: 'Invalid delivery method data' })
@@ -53,8 +53,8 @@ export class DeliveryMethodsController {
     return this.deliveryMethodsService.createMethod(body);
   }
 
+  @Roles(Role.Admin)
   @Put(':id')
-  // @Roles(Role.Admin)
   // @ApiUnauthorizedResponse({ description: 'User not logged in' })
   // @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiNotFoundResponse({ description: 'Delivery method not found' })
@@ -70,8 +70,8 @@ export class DeliveryMethodsController {
     return await this.deliveryMethodsService.updateMethod(id, body);
   }
 
+  @Roles(Role.Admin)
   @Delete(':id')
-  // @Roles(Role.Admin)
   // @ApiUnauthorizedResponse({ description: 'User not logged in' })
   // @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiNotFoundResponse({ description: 'Delivery method not found' })

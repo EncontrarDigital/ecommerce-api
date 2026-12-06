@@ -1,3 +1,5 @@
+import { Role } from '../users/models/role.enum';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { Controller, Post } from '@nestjs/common';
 import { OperationLogsReportService } from './operation-logs-report.service';
 
@@ -5,6 +7,7 @@ import { OperationLogsReportService } from './operation-logs-report.service';
 export class OperationLogsReportController {
   constructor(private readonly reportService: OperationLogsReportService) {}
 
+  @Roles(Role.Admin)
   @Post()
   async triggerReport() {
     console.log("")
