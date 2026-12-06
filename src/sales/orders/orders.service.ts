@@ -23,6 +23,7 @@ import { Shop } from 'src/catalog/shops/models/shop.entity';
 import { OrderFilterDto } from './dto/order-filter.dto';
 import { Address } from '../../address/models/address.entity';
 import { NotificationsGateway } from 'src/notifications.gateway';
+import { isOnlinePaymentMethod } from '../../payments/wipay/wipay.config';
 
 const today = new Date();
 const dayOfWeek = today.getDay(); // 0 (domingo) a 6 (sábado)
@@ -315,6 +316,11 @@ export class OrdersService {
     Object.assign(payment, orderData.payment);
     order.payment = payment;
     order.payment.method = paymentMethod;
+    // Pagamento online: a encomenda fica pendente até a WiPay confirmar
+    const paidOnline = isOnlinePaymentMethod(paymentMethod?.name);
+    if (paidOnline) {
+      order.payment.paymentStatus = 'awaiting_payment';
+    }
 
     const total = order.items.reduce((acc, item) => {
       return acc + item.price * item.quantity;
@@ -329,16 +335,31 @@ export class OrdersService {
     // 3. Segundo save (agora com order_number)
     savedOrder = await this.ordersRepository.save(savedOrder);
 
-    // Calculate totals
-    const itemsTotal = order.items.reduce((acc, item) => acc + item.price * item.quantity, 0);
-    const deliveryPrice = delivery.price ?? 0;
+    if (savedOrder) {
+      // Admin vê a encomenda logo (pendente); email e notificações só quando estiver paga
+      this.notificationsGateway.broadcastOrderCreated(savedOrder);
+      if (!paidOnline) {
+        await this.sendOrderPlacedNotifications(savedOrder, order.items, delivery.price ?? 0);
+      }
+    }
+
+    return savedOrder;
+  }
+
+  /** Email com a fatura + notificações a admins e lojistas (no ato da encomenda ou quando o pagamento online é confirmado) */
+  async sendOrderPlacedNotifications(
+    savedOrder: Order,
+    items: OrderItem[] = savedOrder.items,
+    deliveryPrice: number = savedOrder.delivery?.price ?? 0,
+  ): Promise<void> {
+    const itemsTotal = items.reduce((acc, item) => acc + item.price * item.quantity, 0);
     const finalTotal = itemsTotal + deliveryPrice;
 
     // Helper to format as currency
     const formatKz = (value: number) => `${value.toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Kz`;
 
     // Prepare formatted items
-    const formattedItems = order.items.map(item => ({
+    const formattedItems = items.map(item => ({
       ...item,
       price: formatKz(item.price),
       total: formatKz(item.price * item.quantity),
@@ -355,17 +376,9 @@ export class OrdersService {
       created: moment(savedOrder.created).utcOffset('+01:00').format('DD/MM/YYYY [às] HH:mm'),
     };
 
-    // Envia o email com os dados formatados
-    if (savedOrder) {
-      await this.mailService.sendOrderInvoiceEmail(orderData.contactEmail, orderForEmail);
-      await this.notifySystemAdmin([Role.Admin, Role.Manager], savedOrder);
-      await this.notifyShopkeepersOnOrder(savedOrder);
-      
-      // Emit WebSocket event for real-time order list update
-      this.notificationsGateway.broadcastOrderCreated(savedOrder);
-    }
-
-    return savedOrder;
+    await this.mailService.sendOrderInvoiceEmail(savedOrder.contactEmail, orderForEmail);
+    await this.notifySystemAdmin([Role.Admin, Role.Manager], savedOrder);
+    await this.notifyShopkeepersOnOrder(savedOrder);
   }
 
   async notifySystemAdmin(roles: Array<Role>, order: Order) {

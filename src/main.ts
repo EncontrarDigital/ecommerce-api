@@ -13,7 +13,8 @@ if (!(global as any).crypto.randomUUID) {
 }
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  // rawBody: o webhook da WiPay valida o HMAC sobre o corpo exato recebido
+  const app = await NestFactory.create(AppModule, { rawBody: true });
   const configService = app.get(ConfigService);
   const nodeEnv = configService.get('nodeEnv');
 

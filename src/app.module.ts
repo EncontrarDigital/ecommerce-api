@@ -38,6 +38,7 @@ import { SplashScreensModule } from './splash-screens/splash-screens.module';
 import { BannersModule } from './banners/banners.module';
 import { HealthModule } from './health/health.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
+import { PaymentsModule } from './payments/payments.module';
 import { DeliverySettingsModule } from './delivery-settings/delivery-settings.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { SearchTagsModule } from './search-tags/search-tags.module';
@@ -109,6 +110,7 @@ import { ChatModule } from './chat/chat.module';
     BannersModule,
     HealthModule,
     WebhooksModule,
+    PaymentsModule,
     DeliverySettingsModule,
     SearchTagsModule,
     AnalyticsModule,
