@@ -20,6 +20,8 @@ import { UsersService } from './users/users.service';
             'http://localhost:4200',
             'http://localhost:3000',
             /\.vercel\.app$/, // Permitir todos os domínios Vercel
+            // Origens extra por ambiente (ex.: staging), separadas por vírgula
+            ...(process.env.CORS_EXTRA_ORIGINS || '').split(',').map((o) => o.trim()).filter(Boolean),
         ],
         credentials: true,
         methods: ['GET', 'POST'],
