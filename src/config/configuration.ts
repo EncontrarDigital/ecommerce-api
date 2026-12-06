@@ -43,6 +43,17 @@ export default () => ({
     appId: process.env.APP_STORE_APP_ID,
     privateKey: process.env.APP_STORE_PRIVATE_KEY,
   },
+  wipay: {
+    enabled: process.env.WIPAY_ENABLED,
+    apiUrl: process.env.WIPAY_API_URL,
+    clientId: process.env.WIPAY_CLIENT_ID,
+    clientSecret: process.env.WIPAY_CLIENT_SECRET,
+    callbackUrl: process.env.WIPAY_CALLBACK_URL,
+    returnUrl: process.env.WIPAY_RETURN_URL,
+    paymentMethodName: process.env.WIPAY_PAYMENT_METHOD_NAME,
+    paymentWindowMinutes: process.env.WIPAY_PAYMENT_WINDOW_MINUTES,
+    attemptTtlMinutes: process.env.WIPAY_ATTEMPT_TTL_MINUTES,
+  },
   firebase: {
     serviceAccount: process.env.FIREBASE_SERVICE_ACCOUNT,
     projectId: process.env.FIREBASE_PROJECT_ID,
