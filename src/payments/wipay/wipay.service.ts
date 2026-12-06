@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { DataSource, In, LessThan, Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { randomBytes, randomUUID } from 'crypto';
 import { WIPAY_CONFIG, WipayConfig } from './wipay.config';
 import { WipayClient, WipayPaymentResult } from './wipay.client';
@@ -107,14 +107,13 @@ export class WipayService {
     if (order.status !== OrderStatus.Pending) {
       throw new ConflictException([`order is ${order.status}`]);
     }
-    if (Date.now() > this.paymentDeadline(order).getTime()) {
-      throw new ConflictException(['payment window expired']);
-    }
-
     const existing = await this.transactions.find({
       where: { orderId: order.id, type: PaymentTransactionType.Payment },
       order: { created: 'DESC' },
     });
+    if (Date.now() > this.paymentDeadline(order, existing).getTime()) {
+      throw new ConflictException(['payment window expired']);
+    }
     if (existing.some((t) => t.status === TxStatus.Accepted)) {
       throw new ConflictException(['order already paid']);
     }
@@ -180,8 +179,9 @@ export class WipayService {
     const tx = await this.findByToken(token);
     const order = await this.findOrder(tx.orderId);
     if (!order) throw new NotFoundException(['order not found']);
-    const retryUntil = this.paymentDeadline(order);
-    const paid = await this.transactions.count({ where: { orderId: order.id, status: TxStatus.Accepted } });
+    const attempts = await this.transactions.find({ where: { orderId: order.id, type: PaymentTransactionType.Payment } });
+    const retryUntil = this.paymentDeadline(order, attempts);
+    const paid = attempts.some((t) => t.status === TxStatus.Accepted);
     return {
       token: tx.publicToken,
       reference: tx.referenceId,
@@ -362,17 +362,14 @@ export class WipayService {
 
     let cancelled = 0;
     for (const { id } of candidates) {
-      const blocking = await this.transactions.count({
-        where: [
-          { orderId: id, status: TxStatus.Accepted },
-          // tentativa ainda em curso: espera pelo callback ou pela expiração
-          { orderId: id, status: In(OPEN_STATUSES) },
-        ],
-      });
-      if (blocking > 0) continue;
+      const attempts = await this.transactions.find({ where: { orderId: id, type: PaymentTransactionType.Payment } });
+      // paga, ou tentativa ainda em curso (espera pelo callback ou pela expiração da tentativa)
+      if (attempts.some((t) => t.status === TxStatus.Accepted || OPEN_STATUSES.includes(t.status))) continue;
 
       const order = await this.findOrder(id);
       if (!order) continue;
+      // tentativa sem resposta da WiPay (ex.: referência por pagar no ATM): prazo alargado
+      if (now.getTime() < this.paymentDeadline(order, attempts).getTime()) continue;
       if (await this.transitionOrder(id, OrderStatus.Pending, OrderStatus.Cancelled)) {
         await this.productsService.updateProductsStocks('add', order.items);
         await this.setPaymentStatus(order, OnlinePaymentStatus.Expired);
@@ -407,8 +404,16 @@ export class WipayService {
     return `ENC-${order.id}-${randomBytes(4).toString('hex')}`.toUpperCase();
   }
 
-  private paymentDeadline(order: Order): Date {
-    return new Date(new Date(order.created).getTime() + this.config.paymentWindowMinutes * 60_000);
+  /**
+   * Prazo para pagar: 30 min por defeito. Se uma tentativa ficou sem resposta da WiPay (nem aceite nem
+   * rejeitada — é o caso da referência Multicaixa por pagar), o prazo passa a 2 h.
+   */
+  paymentDeadline(order: Order, attempts: PaymentTransaction[] = []): Date {
+    const unanswered = attempts.some(
+      (t) => t.callbackCount === 0 && [...OPEN_STATUSES, TxStatus.Expired].includes(t.status),
+    );
+    const minutes = unanswered ? this.config.unansweredWindowMinutes : this.config.paymentWindowMinutes;
+    return new Date(new Date(order.created).getTime() + minutes * 60_000);
   }
 
   private returnUrl(token: string): string | undefined {

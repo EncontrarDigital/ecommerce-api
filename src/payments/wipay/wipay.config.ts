@@ -13,6 +13,8 @@ export interface WipayConfig {
   paymentMethodName: string;
   /** Tempo que a encomenda fica à espera de pagamento antes de ser cancelada */
   paymentWindowMinutes: number;
+  /** Prazo quando a tentativa ficou sem resposta da WiPay (ex.: referência por pagar no ATM) */
+  unansweredWindowMinutes: number;
   /** Tempo sem callback ao fim do qual uma tentativa é dada como expirada */
   attemptTtlMinutes: number;
   currency: string;
@@ -29,6 +31,7 @@ export const wipayConfigFactory = (config: ConfigService): WipayConfig => ({
   returnUrl: config.get<string>('wipay.returnUrl'),
   paymentMethodName: (config.get<string>('wipay.paymentMethodName') || 'wipay').toLowerCase(),
   paymentWindowMinutes: Number(config.get('wipay.paymentWindowMinutes') || 30),
+  unansweredWindowMinutes: Number(config.get('wipay.unansweredWindowMinutes') || 120),
   attemptTtlMinutes: Number(config.get('wipay.attemptTtlMinutes') || 15),
   currency: 'aoa',
 });
