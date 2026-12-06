@@ -4,6 +4,7 @@ import { Between, Repository } from 'typeorm';
 import { UsersService } from '../../users/users.service';
 import { Order } from 'src/sales/orders/models/order.entity';
 import { DashboardState } from './model/dashboard.model';
+import { salesWhere } from '../../sales/orders/orders.service';
 import { OrderStatus } from 'src/sales/orders/models/order-status.enum';
 import { ProductsService } from 'src/catalog/products/products.service';
 import { DashboardFilterDto } from './dto/dashboard-filter.dto';
@@ -62,13 +63,8 @@ export class DashboardService {
   async getTotalSales(
     period?: 'weekly' | 'monthly' | 'yearly',
   ): Promise<number> {
-    const where: any = {
-      status: OrderStatus.Confirmed,
-    };
-
-    if (period) {
-      where.updated = this.getDateRange(period);
-    }
+    // Vendas: concluídas (confirmed) ou pagas online (open/delivered + paid)
+    const where = salesWhere(period ? { updated: this.getDateRange(period) } : {});
 
     const confirmedOrders = await this.ordersRepository.find({
       where,

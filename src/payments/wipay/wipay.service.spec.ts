@@ -198,8 +198,16 @@ describe('WipayService', () => {
       await expect(service.handleCallback(callback(accepted), 'sig')).resolves.toBe('ignored');
     });
 
-    it('confirma a encomenda e envia as notificações uma só vez', async () => {
+    it('pago: encomenda passa a open (em curso) + paid e envia as notificações uma só vez', async () => {
+      const builders: any[] = [];
+      dataSource.createQueryBuilder = jest.fn(() => {
+        const b = updateBuilder(affected);
+        builders.push(b);
+        return b;
+      });
       await expect(service.handleCallback(callback(accepted), 'sig')).resolves.toBe('processed');
+      const orderUpdate = builders.find((b) => b.update.mock.calls[0]?.[0]?.name === 'Order');
+      expect(orderUpdate.set).toHaveBeenCalledWith({ status: OrderStatus.Open });
       expect(paymentRepo.update).toHaveBeenCalledWith(7, { paymentStatus: 'paid' });
       await new Promise((r) => setImmediate(r));
       expect(ordersService.sendOrderPlacedNotifications).toHaveBeenCalledTimes(1);

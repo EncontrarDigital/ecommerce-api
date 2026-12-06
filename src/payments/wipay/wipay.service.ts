@@ -287,7 +287,8 @@ export class WipayService {
     if (!order) return;
 
     if (order.status === OrderStatus.Pending) {
-      const confirmed = await this.transitionOrder(order.id, OrderStatus.Pending, OrderStatus.Confirmed);
+      // Paga = em curso (open) + paymentStatus paid; 'confirmed' é o fecho da encomenda depois da entrega
+      const confirmed = await this.transitionOrder(order.id, OrderStatus.Pending, OrderStatus.Open);
       if (confirmed) {
         await this.setPaymentStatus(order, OnlinePaymentStatus.Paid);
         this.notifyPaid(order.id);
@@ -298,7 +299,7 @@ export class WipayService {
     if (order.status === OrderStatus.Cancelled || order.status === OrderStatus.Failed) {
       // Pagamento chegou depois de a encomenda expirar: reativa se ainda houver stock
       if (await this.productsService.checkProductsStocks(order.items)) {
-        const revived = await this.transitionOrder(order.id, order.status, OrderStatus.Confirmed);
+        const revived = await this.transitionOrder(order.id, order.status, OrderStatus.Open);
         if (revived) {
           await this.productsService.updateProductsStocks('subtract', order.items);
           await this.setPaymentStatus(order, OnlinePaymentStatus.Paid);
@@ -310,7 +311,7 @@ export class WipayService {
       return;
     }
 
-    // confirmed/open/delivered sem outra transação aceite: marca como pago
+    // open/delivered/confirmed sem outra transação aceite: marca como pago
     await this.setPaymentStatus(order, OnlinePaymentStatus.Paid);
   }
 

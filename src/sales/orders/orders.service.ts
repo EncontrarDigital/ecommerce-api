@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Between, Column, Repository, Like } from 'typeorm';
+import { Between, Column, In, Repository, Like } from 'typeorm';
 import { Order } from './models/order.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { OrderCreateDto } from './dto/order-create.dto';
@@ -24,6 +24,7 @@ import { OrderFilterDto } from './dto/order-filter.dto';
 import { Address } from '../../address/models/address.entity';
 import { NotificationsGateway } from 'src/notifications.gateway';
 import { isOnlinePaymentMethod } from '../../payments/wipay/wipay.config';
+import { GenericError } from '../../errors/generic.error';
 
 const today = new Date();
 const dayOfWeek = today.getDay(); // 0 (domingo) a 6 (sábado)
@@ -40,6 +41,36 @@ endOfWeek.setHours(23, 59, 59, 999);
 class OrderItemWithTotal extends OrderItem {
   @Column({ type: 'double precision' })
   total: number;
+}
+
+/** order_payments.paymentStatus de uma encomenda paga online (WiPay) */
+const PAID = 'paid';
+
+/**
+ * Venda = encomenda concluída (confirmed) ou paga online e em curso/entregue (open/delivered + paid).
+ * O estado da encomenda é o andamento do pedido; o pagamento está em payment.paymentStatus.
+ */
+export function salesWhere(extra: Record<string, unknown> = {}) {
+  return [
+    { ...extra, status: OrderStatus.Confirmed },
+    { ...extra, status: In([OrderStatus.Open, OrderStatus.Delivered]), payment: { paymentStatus: PAID } },
+  ];
+}
+
+/** Encomenda paga não se cancela nem se altera o que foi pago: o caminho é o reembolso (refunded) */
+export function assertPaidOrderChange(order: Order, change: OrderUpdateDto) {
+  if (order.payment?.paymentStatus !== PAID) return;
+  if (change.status && [OrderStatus.Cancelled, OrderStatus.Failed, OrderStatus.Pending].includes(change.status)) {
+    throw new GenericError(
+      `Encomenda paga online: não pode passar a ${change.status}. Faça o reembolso na WiPay e marque-a como refunded.`,
+    );
+  }
+  if (change.items) {
+    throw new GenericError('Encomenda paga online: os itens não podem ser alterados');
+  }
+  if (change.payment && (change.payment.methodId !== order.payment.method?.id || (change.payment.paymentStatus && change.payment.paymentStatus !== PAID))) {
+    throw new GenericError('Encomenda paga online: o pagamento não pode ser alterado (use refunded)');
+  }
 }
 
 @Injectable()
@@ -167,16 +198,8 @@ export class OrdersService {
   }
 
   async getTotalSales(weekly: boolean = false): Promise<number> {
-    let where: any = {
-      status: OrderStatus.Confirmed,
-    };
-
-    if (weekly) {
-      where.updated = Between(startOfWeek, endOfWeek);
-    }
-
     const confirmedOrders = await this.ordersRepository.find({
-      where,
+      where: salesWhere(weekly ? { updated: Between(startOfWeek, endOfWeek) } : {}),
       relations: ['items'],
     });
 
@@ -193,7 +216,7 @@ export class OrdersService {
 
   async getSales(withUser = false, withProducts = false): Promise<Order[]> {
     return this.ordersRepository.find({
-      where: { status: OrderStatus.Confirmed }, // <--- Aqui o filtro
+      where: salesWhere(), // concluídas, ou pagas online
       relations: [
         ...(withUser ? ['user'] : []),
         'items',
@@ -452,6 +475,11 @@ export class OrdersService {
     ignoreSubscribers = false,
   ): Promise<Order> {
     const order = await this.getOrder(id);
+    assertPaidOrderChange(order, orderData);
+    if (orderData.status === OrderStatus.Refunded && order.payment?.paymentStatus === PAID) {
+      orderData = { ...orderData, payment: undefined };
+      order.payment.paymentStatus = 'refunded';
+    }
     if (orderData.items) {
       order.items = await this.getItems(order, orderData.items);
     }
@@ -492,7 +520,10 @@ export class OrdersService {
   }
 
   async deleteOrder(id: number): Promise<void> {
-    await this.getOrder(id);
+    const order = await this.getOrder(id);
+    if (order.payment?.paymentStatus === PAID) {
+      throw new GenericError('Encomenda paga online: não pode ser apagada (registe um reembolso)');
+    }
     await this.ordersRepository.delete({ id });
     return;
   }
