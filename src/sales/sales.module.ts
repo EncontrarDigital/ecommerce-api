@@ -4,6 +4,7 @@ import { PaymentMethodsModule } from './payment-methods/payment-methods.module';
 import { OrdersModule } from './orders/orders.module';
 import { ReturnsModule } from './returns/returns.module';
 import { ShopkeeperSalesModule } from './shopkeepersales/shopkeepersales.module';
+import { OrderImportModule } from './order-import/order-import.module';
 
 @Module({
   imports: [
@@ -12,6 +13,7 @@ import { ShopkeeperSalesModule } from './shopkeepersales/shopkeepersales.module'
     OrdersModule,
     ReturnsModule,
     ShopkeeperSalesModule,
+    OrderImportModule,
   ],
   exports: [
     DeliveryMethodsModule,
