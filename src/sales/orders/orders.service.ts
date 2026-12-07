@@ -295,6 +295,8 @@ export class OrdersService {
     orderData: OrderCreateDto,
     ignoreSubscribers = false,
     request?: any,
+    /** Importações (ex.: marketplace): origem explícita em vez da detetada pelo pedido HTTP */
+    sourceOverride?: { source: string; details?: any },
   ): Promise<Order> {
     const order = new Order();
     if (userId) {
@@ -302,7 +304,9 @@ export class OrdersService {
     }
     
     // Detectar origem do pedido
-    const sourceInfo = this.detectOrderSource(request);
+    const sourceInfo = sourceOverride
+      ? { source: sourceOverride.source, details: sourceOverride.details ?? null }
+      : this.detectOrderSource(request);
     order.source = sourceInfo.source;
     order.source_details = sourceInfo.details;
     
@@ -399,7 +403,10 @@ export class OrdersService {
       created: moment(savedOrder.created).utcOffset('+01:00').format('DD/MM/YYYY [às] HH:mm'),
     };
 
-    await this.mailService.sendOrderInvoiceEmail(savedOrder.contactEmail, orderForEmail);
+    // Encomendas importadas podem não ter email (ex.: marketplace só com telefone)
+    if (savedOrder.contactEmail) {
+      await this.mailService.sendOrderInvoiceEmail(savedOrder.contactEmail, orderForEmail);
+    }
     await this.notifySystemAdmin([Role.Admin, Role.Manager], savedOrder);
     await this.notifyShopkeepersOnOrder(savedOrder);
   }
