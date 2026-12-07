@@ -76,8 +76,8 @@ export class ProductPhotosController {
     res.send(Buffer.from(byteArray));
   }
 
+  @Roles(Role.Admin, Role.Manager, Role.Sales)
   @Post('photos')
-  // @Roles(Role.Admin, Role.Manager, Role.Sales)
   @ApiUnauthorizedResponse({ description: 'User not logged in' })
   @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiNotFoundResponse({ description: 'Product not found' })
@@ -104,8 +104,8 @@ export class ProductPhotosController {
   }
 
 
+  @Roles(Role.Admin, Role.Manager, Role.Sales)
   @Delete('photos/:photoId')
-  // @Roles(Role.Admin, Role.Manager, Role.Sales)
   @ApiUnauthorizedResponse({ description: 'User not logged in' })
   @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiNotFoundResponse({ description: 'Product not found' })

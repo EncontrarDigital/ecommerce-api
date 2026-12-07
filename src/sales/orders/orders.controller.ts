@@ -48,6 +48,7 @@ export class OrdersController {
     return await this.ordersService.createOrder(user?.id ?? null, body, false, request);
   }
 
+  @Roles(Role.Admin, Role.Manager, Role.Sales)
   @Post('/notifyShopkeepersOnOrder')
   // @ApiCreatedResponse({ type: Order, description: 'Order created' })
   @ApiBadRequestResponse({ description: 'Invalid order data' })
@@ -58,16 +59,16 @@ export class OrdersController {
     return await this.ordersService.notifyShopkeepersOnOrder(body);
   }
 
+  @Roles(Role.Admin, Role.Manager, Role.Sales)
   @Get('/sales')
-  // @Roles(Role.Admin, Role.Manager, Role.Sales)
   // @ApiUnauthorizedResponse({ description: 'User not logged in' })
   // @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiOkResponse({ type: [Order], description: 'List of all sales' })
   async getSales(): Promise<Order[]> {
     return this.ordersService.getSales();
   }
+  @Roles(Role.Admin, Role.Manager, Role.Sales)
   @Get()
-  // @Roles(Role.Admin, Role.Manager, Role.Sales)
   // @ApiUnauthorizedResponse({ description: 'User not logged in' })
   // @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiOkResponse({ type: [Order], description: 'List of all orders' })
@@ -75,6 +76,7 @@ export class OrdersController {
     return this.ordersService.getOrders(filters);
   }
 
+  @Roles(Role.Admin, Role.Manager, Role.Sales)
   @Get('/by-email')
   @ApiOkResponse({ type: [Order], description: "List of a customer's orders by email" })
   @ApiQuery({ name: 'email', required: true, type: String })
@@ -82,8 +84,8 @@ export class OrdersController {
     return this.ordersService.getOrdersByEmail(email);
   }
 
+  @Roles(Role.Admin, Role.Manager, Role.Sales, Role.Customer)
   @Get('/my')
-  // @Roles(Role.Admin, Role.Manager, Role.Sales, Role.Customer)
   // @ApiUnauthorizedResponse({ description: 'User not logged in' })
   // @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiOkResponse({
@@ -94,8 +96,8 @@ export class OrdersController {
     return await this.ordersService.getUserOrders(user.id);
   }
 
+  @Roles(Role.Admin, Role.Manager, Role.Sales, Role.Customer)
   @Get('/:id')
-  // @Roles(Role.Admin, Role.Manager, Role.Sales, Role.Customer)
   @ApiNotFoundResponse({ description: 'Order not found' })
   // @ApiUnauthorizedResponse({ description: 'User not logged in' })
   // @ApiForbiddenResponse({ description: 'User not authorized' })
@@ -111,8 +113,8 @@ export class OrdersController {
     return await this.ordersService.getOrder(id);
   }
 
+  @Roles(Role.Admin, Role.Manager, Role.Sales)
   @Patch('/:id')
-  // @Roles(Role.Admin, Role.Manager, Role.Sales)
   @ApiBadRequestResponse({ description: 'Invalid order data' })
   @ApiNotFoundResponse({ description: 'Order not found' })
   // @ApiUnauthorizedResponse({ description: 'User not logged in' })

@@ -140,6 +140,7 @@ export class ProductsController {
   }
 
   
+  @Roles(Role.Admin, Role.Manager, Role.Sales)
   @Get('/dashboard/low-stock')
   async getLowStockProductsCount(
     @Query('quantity', new DefaultValuePipe(5), ParseIntPipe) quantity: number,

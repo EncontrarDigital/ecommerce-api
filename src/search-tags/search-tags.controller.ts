@@ -1,3 +1,5 @@
+import { Role } from '../users/models/role.enum';
+import { Roles } from '../auth/decorators/roles.decorator';
 import {
   Body,
   Controller,
@@ -47,6 +49,7 @@ export class SearchTagsController {
     };
   }
 
+  @Roles(Role.Admin)
   @Post()
   @ApiCreatedResponse({ type: SearchTag, description: 'Search tag created' })
   @ApiBadRequestResponse({ description: 'Invalid search tag data' })
@@ -59,6 +62,7 @@ export class SearchTagsController {
     };
   }
 
+  @Roles(Role.Admin)
   @Patch('/:id')
   @ApiBadRequestResponse({ description: 'Invalid search tag data' })
   @ApiOkResponse({ type: SearchTag, description: 'Search tag updated' })
@@ -75,6 +79,7 @@ export class SearchTagsController {
     };
   }
 
+  @Roles(Role.Admin)
   @Delete('/:id')
   @ApiOkResponse({ description: 'Search tag deleted' })
   @ApiNotFoundResponse({ description: 'Search tag not found' })
@@ -86,6 +91,7 @@ export class SearchTagsController {
     };
   }
 
+  @Roles(Role.Admin)
   @Put('/reorder')
   @ApiOkResponse({ description: 'Search tags reordered' })
   async reorder(@Body() body: { ids: number[] }) {
