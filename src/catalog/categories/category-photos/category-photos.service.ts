@@ -71,6 +71,28 @@ export class CategoryPhotosService {
     return this.categoriesRepository.save(category);
   }
 
+  async getCategoryIcon(id: number): Promise<{ icon_path: string | null; url: string | null }> {
+    const category = await this.categoriesRepository.findOne({ where: { id } });
+    if (!category) throw new NotFoundError('category', 'id', id.toString());
+    return { icon_path: category.icon_path ?? null, url: this.localFilesService.publicUrl(category.icon_path) };
+  }
+
+  /** Substitui a imagem da categoria (a que o website e as apps mostram) e apaga a anterior só depois de gravar */
+  async replaceCategoryIcon(id: number, file: FileDTO): Promise<{ icon_path: string; url: string | null }> {
+    const category = await this.categoriesRepository.findOne({ where: { id } });
+    if (!category) throw new NotFoundError('category', 'id', id.toString());
+
+    const previous = category.icon_path;
+    const path = await this.localFilesService.uploadImage(file, 'categories', category.slug || category.name);
+    await this.categoriesRepository.update(id, { icon_path: path });
+
+    // Só apaga ficheiros da pasta categories/ (nunca outros uploads partilhados)
+    if (previous && previous !== path && previous.startsWith('categories/')) {
+      this.localFilesService.deletePhoto(previous).catch(() => undefined);
+    }
+    return { icon_path: path, url: this.localFilesService.publicUrl(path) };
+  }
+
   async deleteCategoryPhoto(id: number, photoId: number): Promise<Category> {
     const category = await this.categoriesRepository.findOne({ 
       where: { id },
