@@ -133,6 +133,43 @@ export class LocalFilesService {
     return { path: filePath, mimeType: 'image/jpeg' };
   }
 
+  /** URL pública de um ficheiro do bucket (o bucket de uploads é público) */
+  publicUrl(path?: string | null): string | null {
+    if (!path) return null;
+    const base = (this.configService.get<string>('supabase.url') || '').replace(/\/+$/, '');
+    return `${base}/storage/v1/object/public/${this.getBucket()}/${path.split('/').map(encodeURIComponent).join('/')}`;
+  }
+
+  /**
+   * Imagem de catálogo/app numa pasta do bucket (convenção dos scripts: <pasta>/<timestamp>-<nome>.<ext>).
+   * PNG/WebP/SVG/GIF → PNG (mantém transparência), resto → JPEG; lado maior até maxSize px.
+   */
+  async uploadImage(file: FileDTO, folder: 'categories' | 'splash', name: string, maxSize = 1024): Promise<string> {
+    const transparent = /png|webp|svg|gif/i.test(file.mimetype);
+    const image = sharp(file.buffer).rotate().resize(maxSize, maxSize, { fit: 'inside', withoutEnlargement: true });
+    const buffer = transparent
+      ? await image.png({ compressionLevel: 9 }).toBuffer()
+      : await image.flatten({ background: '#ffffff' }).jpeg({ quality: 90, mozjpeg: true }).toBuffer();
+    const extension = transparent ? 'png' : 'jpeg';
+    const safeName =
+      (name || 'imagem')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[̀-ͯ]/g, '')
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_|_$/g, '') || 'imagem';
+    const path = `${folder}/${Date.now()}-${safeName}.${extension}`;
+
+    const { error } = await this.supabase.storage.from(this.getBucket()).upload(path, buffer, {
+      contentType: transparent ? 'image/png' : 'image/jpeg',
+      cacheControl: '86400',
+      upsert: false,
+    });
+    if (error) {
+      throw new Error(`Upload failed: ${error.message}`);
+    }
+    return path;
+  }
 
   async createPhotoThumbnail(file: FileDTO): Promise<string> {
     const extension = 'jpg'; // Sempre jpg para a thumbnail

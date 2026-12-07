@@ -1,10 +1,12 @@
 import {
+  BadRequestException,
   Controller,
   Delete,
   Get,
   Param,
   ParseIntPipe,
   Post,
+  Put,
   Query,
   Res,
   UploadedFile,
@@ -109,5 +111,40 @@ export class CategoryPhotosController {
     @Param('photoId', ParseIntPipe) photoId: number,
   ): Promise<Category> {
     return await this.categoryPhotosService.deleteCategoryPhoto(id, photoId);
+  }
+
+  /** Imagem da categoria (icon_path) com URL pública para pré-visualizar */
+  @Get('icon')
+  @Roles(Role.Admin, Role.Manager)
+  async getCategoryIcon(@Param('id', ParseIntPipe) id: number) {
+    return this.categoryPhotosService.getCategoryIcon(id);
+  }
+
+  /** Substitui a imagem da categoria mostrada no website e nas apps */
+  @Put('icon')
+  @Roles(Role.Admin, Role.Manager)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({ schema: fileBodySchema })
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } }))
+  async replaceCategoryIcon(
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    assertImage(file);
+    return this.categoryPhotosService.replaceCategoryIcon(id, {
+      fieldname: file.fieldname,
+      originalname: file.originalname,
+      mimetype: file.mimetype,
+      buffer: file.buffer,
+      size: file.size,
+    });
+  }
+}
+
+/** Só imagens (PNG, JPEG, WebP, GIF, SVG) */
+export function assertImage(file?: Express.Multer.File) {
+  if (!file?.buffer?.length) throw new BadRequestException(['file is required']);
+  if (!/^image\/(png|jpe?g|webp|gif|svg\+xml)$/i.test(file.mimetype)) {
+    throw new BadRequestException(['only PNG, JPEG, WebP, GIF or SVG images are allowed']);
   }
 }

@@ -34,6 +34,10 @@ export class Category {
   @Column({ nullable: true })
   seo_slug?: string;
 
+  /** Imagem da categoria usada pelo website e pelas apps (caminho no bucket do Supabase, ex.: categories/123-home_items.png) */
+  @Column({ name: 'icon_path', type: 'varchar', length: 255, nullable: true })
+  icon_path?: string | null;
+
   @Column({ type: 'double precision', default: 0 })
   service_fee: number;
   

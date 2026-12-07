@@ -5,6 +5,7 @@ import { SplashScreen } from './models/splash-screen.entity';
 import { SplashScreenCreateDto } from './dto/splash-screen-create.dto';
 import { SplashScreenUpdateDto } from './dto/splash-screen-update.dto';
 import { NotFoundError } from '../errors/not-found.error';
+import { GenericError } from '../errors/generic.error';
 import { LocalFilesService } from '../local-files/local-files.service';
 import { FileDTO } from '../local-files/upload.dto';
 
@@ -42,10 +43,10 @@ export class SplashScreensService {
   async create(data: SplashScreenCreateDto, file?: FileDTO) {
     const splashScreen = this.splashScreensRepository.create(data);
 
-    if (file) {
-      const { path } = await this.localFilesService.savePhoto(file);
-      splashScreen.imageUrl = path;
+    if (!file) {
+      throw new GenericError('A imagem do splash screen é obrigatória');
     }
+    splashScreen.imageUrl = await this.localFilesService.uploadImage(file, 'splash', data.title, 1600);
 
     return this.splashScreensRepository.save(splashScreen);
   }
@@ -57,16 +58,15 @@ export class SplashScreensService {
     Object.assign(splashScreen, data);
 
     if (file) {
-      const { path } = await this.localFilesService.savePhoto(file);
-      splashScreen.imageUrl = path;
-
-      // Deletar imagem antiga se existir e for diferente da nova
-      if (oldImageUrl && oldImageUrl !== path) {
-        await this.localFilesService.deletePhoto(oldImageUrl);
-      }
+      splashScreen.imageUrl = await this.localFilesService.uploadImage(file, 'splash', splashScreen.title, 1600);
     }
 
-    return this.splashScreensRepository.save(splashScreen);
+    const saved = await this.splashScreensRepository.save(splashScreen);
+    // Só apaga a imagem antiga depois de gravar a nova
+    if (file && oldImageUrl && oldImageUrl !== saved.imageUrl) {
+      this.localFilesService.deletePhoto(oldImageUrl).catch(() => undefined);
+    }
+    return saved;
   }
 
   async remove(id: number) {
@@ -81,15 +81,10 @@ export class SplashScreensService {
     return true;
   }
 
+  /** A imagem é obrigatória (image_url NOT NULL): substitui-se enviando outra, não se apaga */
   async deleteImage(id: number) {
-    const splashScreen = await this.findOne(id);
-
-    if (splashScreen.imageUrl) {
-      await this.localFilesService.deletePhoto(splashScreen.imageUrl);
-      splashScreen.imageUrl = null;
-    }
-
-    return this.splashScreensRepository.save(splashScreen);
+    await this.findOne(id);
+    throw new GenericError('A imagem do splash screen é obrigatória: envie outra imagem para a substituir');
   }
 
   async reorder(ids: number[]) {
