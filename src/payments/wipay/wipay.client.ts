@@ -27,6 +27,26 @@ export type WipayPaymentResult =
   | { ok: true; checkoutUrl: string }
   | { ok: false; status: number; code: string; message: string; retryAfter?: number };
 
+export interface WipayCashoutRequest {
+  reference_id: string;
+  amount: string;
+  iban: string;
+  callback_url: string;
+}
+
+export type WipayCashoutResult =
+  | { ok: true; id: string; status: string }
+  /** unknown: sem resposta (timeout/5xx), o levantamento pode ter sido criado */
+  | {
+      ok: false;
+      unknown: boolean;
+      status: number;
+      code: string;
+      message: string;
+      retryAfter?: number;
+      remaining?: string;
+    };
+
 interface CachedToken {
   token: string;
   expiresAt: number;
@@ -101,6 +121,39 @@ export class WipayClient {
       code: String(parsed?.code || parsed?.data?.account?.code || res.status),
       message: this.describeError(parsed) || `HTTP ${res.status}`,
       retryAfter,
+    };
+  }
+
+  /** POST /v1/hosts/cashouts: 202 = em fila; o resultado chega no callback */
+  async createCashout(payload: WipayCashoutRequest): Promise<WipayCashoutResult> {
+    let res: WipayHttpResponse;
+    try {
+      let token = await this.getToken('payment');
+      res = await this.post('/v1/hosts/cashouts', payload, token);
+      if (res.status === 401) {
+        token = await this.getToken('payment', true);
+        res = await this.post('/v1/hosts/cashouts', payload, token);
+      }
+    } catch (error) {
+      // Timeout/rede depois de enviar: não sabemos se a WiPay criou o levantamento
+      return { ok: false, unknown: true, status: 0, code: 'NETWORK', message: (error as Error).message };
+    }
+
+    const parsed = this.safeJson(res.body);
+    if (res.status === 202 || res.status === 200 || res.status === 201) {
+      if (parsed?.id) {
+        return { ok: true, id: String(parsed.id), status: String(parsed.status || 'requested') };
+      }
+      return { ok: false, unknown: true, status: res.status, code: 'NO_ID', message: 'WiPay não devolveu o id do levantamento' };
+    }
+    return {
+      ok: false,
+      unknown: res.status >= 500,
+      status: res.status,
+      code: String(parsed?.code || parsed?.data?.account?.code || res.status),
+      message: this.describeError(parsed) || `HTTP ${res.status}`,
+      retryAfter: Number(this.header(res, 'retry-after') || parsed?.retry_after) || undefined,
+      remaining: parsed?.remaining !== undefined ? String(parsed.remaining) : undefined,
     };
   }
 
