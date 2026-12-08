@@ -2,6 +2,9 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { PaymentTransaction } from './models/payment-transaction.entity';
+import { WipayCashout } from './models/wipay-cashout.entity';
+import { CashoutsService } from './cashouts/cashouts.service';
+import { CashoutsAdminController, CashoutsWebhookController } from './cashouts/cashouts.controller';
 import { WIPAY_CONFIG, wipayConfigFactory } from './wipay/wipay.config';
 import { WipayClient } from './wipay/wipay.client';
 import { WipaySignatureVerifier } from './wipay/wipay.signature';
@@ -15,7 +18,7 @@ import { OrdersModule } from '../sales/orders/orders.module';
 import { ProductsModule } from '../catalog/products/products.module';
 
 @Module({
-  imports: [ConfigModule, RedisModule, TypeOrmModule.forFeature([PaymentTransaction]), OrdersModule, ProductsModule],
+  imports: [ConfigModule, RedisModule, TypeOrmModule.forFeature([PaymentTransaction, WipayCashout]), OrdersModule, ProductsModule],
   providers: [
     { provide: WIPAY_CONFIG, useFactory: wipayConfigFactory, inject: [ConfigService] },
     WipayClient,
@@ -23,8 +26,15 @@ import { ProductsModule } from '../catalog/products/products.module';
     WipaySignatureVerifier,
     WipayService,
     PaymentsAdminService,
+    CashoutsService,
   ],
-  controllers: [WipayController, WipayWebhookController, PaymentsAdminController],
+  controllers: [
+    WipayController,
+    WipayWebhookController,
+    PaymentsAdminController,
+    CashoutsAdminController,
+    CashoutsWebhookController,
+  ],
   exports: [WipayService],
 })
 export class PaymentsModule {}

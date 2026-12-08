@@ -16,6 +16,7 @@ const config: WipayConfig = {
   unansweredWindowMinutes: 120,
   attemptTtlMinutes: 15,
   currency: 'aoa',
+  cashoutDailyLimit: 4_000_000,
 };
 
 function makeOrder(overrides: Partial<any> = {}): any {
