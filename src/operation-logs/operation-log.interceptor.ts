@@ -8,6 +8,24 @@ import { Observable } from 'rxjs';
 import { tap } from 'rxjs/operators';
 import { OperationLogsService } from './operation-logs.service';
 
+/** Campos que nunca podem ficar gravados no registo de operações. */
+const SECRET_KEYS = /^(password|newPassword|currentPassword|oldPassword|confirmPassword|passwordConfirmation|token|accessToken|refreshToken|idToken|secret|clientSecret|apiKey|otp)$/i;
+
+/** Cópia do objeto com os campos secretos substituídos por '***' (recursivo). */
+export function redactSecrets(value: any, depth = 0): any {
+  if (value === null || typeof value !== 'object' || depth > 6) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((v) => redactSecrets(v, depth + 1));
+  }
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(value)) {
+    out[k] = SECRET_KEYS.test(k) ? '***' : redactSecrets(v, depth + 1);
+  }
+  return out;
+}
+
 @Injectable()
 export class OperationLogInterceptor implements NestInterceptor {
   constructor(private readonly operationLogsService: OperationLogsService) {}
@@ -39,9 +57,9 @@ export class OperationLogInterceptor implements NestInterceptor {
           entity,
           entityId: entityId ? entityId.toString() : undefined,
           details: {
-            body: request.body,
+            body: redactSecrets(request.body),
             params: request.params,
-            result,
+            result: redactSecrets(result),
           },
         });
       }),
