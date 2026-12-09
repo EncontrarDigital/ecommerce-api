@@ -1,4 +1,5 @@
 import {
+  ParseIntPipe,
   Body,
   Controller,
   Delete,
@@ -9,6 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { UsersService } from './users.service';
+import { CustomersOverviewService } from './customers-overview.service';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Role } from './models/role.enum';
 import { User } from './models/user.entity';
@@ -28,7 +30,10 @@ import {
 @Controller('users')
 @ApiUnauthorizedResponse({ description: 'User is not logged in' })
 export class UsersController {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly customersOverview: CustomersOverviewService,
+  ) {}
 
   @Get('me')
   @UseGuards(SessionAuthGuard)
@@ -41,6 +46,25 @@ export class UsersController {
   }
 
   @Roles(Role.Admin)
+  /** Admin: todos os clientes com contagem de encomendas, total gasto e contactos. */
+  @Get('customers/overview')
+  @Roles(Role.Admin, Role.Manager)
+  @ApiOkResponse({ description: 'Customers with order stats' })
+  @ApiForbiddenResponse({ description: 'User is not admin or manager' })
+  getCustomersOverview() {
+    return this.customersOverview.list();
+  }
+
+  /** Admin: ficha do cliente (encomendas, moradas, telefones, avaliações, desejos, carrinho, dispositivos). */
+  @Get('/:id/overview')
+  @Roles(Role.Admin, Role.Manager)
+  @ApiOkResponse({ description: 'Customer overview' })
+  @ApiForbiddenResponse({ description: 'User is not admin or manager' })
+  @ApiNotFoundResponse({ description: 'User not found' })
+  getCustomerOverview(@Param('id', ParseIntPipe) id: number) {
+    return this.customersOverview.detail(id);
+  }
+
   @Get()
   @ApiOkResponse({
     type: [User],
