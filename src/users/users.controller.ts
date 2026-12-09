@@ -55,6 +55,15 @@ export class UsersController {
     return this.customersOverview.list();
   }
 
+  /** Admin: equipa com loja associada e último login. */
+  @Get('team/overview')
+  @Roles(Role.Admin)
+  @ApiOkResponse({ description: 'Team members with shop and last login' })
+  @ApiForbiddenResponse({ description: 'User is not admin' })
+  getTeamOverview() {
+    return this.customersOverview.team();
+  }
+
   /** Admin: ficha do cliente (encomendas, moradas, telefones, avaliações, desejos, carrinho, dispositivos). */
   @Get('/:id/overview')
   @Roles(Role.Admin, Role.Manager)
