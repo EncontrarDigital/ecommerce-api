@@ -101,6 +101,9 @@ export class AuthController {
     try {
       // @ts-ignore: googleLogin is implemented in AuthService
       const user = await this.authService.googleLogin(idToken);
+      if ((user as any)?.role === Role.Disabled) {
+        return res.status(401).json({ message: 'Account disabled' });
+      }
       req.login(user, (err) => {
         if (err) {
           return res.status(500).json({ message: 'Login failed' });

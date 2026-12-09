@@ -1,3 +1,4 @@
+import { Role } from '../users/models/role.enum';
 import { PassportSerializer } from '@nestjs/passport';
 import { User } from '../users/models/user.entity';
 import { UsersService } from '../users/users.service';
@@ -15,6 +16,10 @@ export class LocalSerializer extends PassportSerializer {
 
   async deserializeUser(id: string, done: CallableFunction) {
     const user = await this.usersService.findUserToSession(parseInt(id, 10));
+    // Conta apagada ou desativada: a sessão deixa de valer (o utilizador fica sem login).
+    if (!user || user.role === Role.Disabled) {
+      return done(null, false);
+    }
     done(null, user);
   }
 }
