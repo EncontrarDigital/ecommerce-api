@@ -7,7 +7,9 @@ import {
   UseInterceptors,
   Req,
   Res,
+  ForbiddenException,
 } from '@nestjs/common';
+import { Role } from '../users/models/role.enum';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
 import { User } from '../users/models/user.entity';
@@ -39,7 +41,13 @@ export class AuthController {
   @ApiCreatedResponse({ type: User, description: 'Registered user' })
   @ApiBadRequestResponse({ description: 'Invalid register data' })
   @ApiConflictResponse({ description: 'User with given email already exists' })
-  async register(@Body() registerDto: RegisterDto): Promise<User> {
+  async register(@Body() registerDto: RegisterDto, @Req() req: Request): Promise<User> {
+    // Só um admin com sessão iniciada pode criar contas com outro perfil (sales, manager, admin).
+    // Registos públicos (website/apps) ficam sempre como cliente.
+    const requester = (req as any).user as User | undefined;
+    if (registerDto.role && registerDto.role !== Role.Customer && requester?.role !== Role.Admin) {
+      throw new ForbiddenException(['forbidden']);
+    }
     return this.authService.register(registerDto);
   }
 
