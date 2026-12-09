@@ -37,9 +37,23 @@ describe('AuthController', () => {
   });
 
   describe('register', () => {
+    it('should refuse a non-customer role without an admin session', async () => {
+      const { email, password } = generate(RegisterDto);
+      await expect(controller.register({ email, password, role: Role.Admin }, {} as any)).rejects.toThrow('Forbidden');
+      await expect(
+        controller.register({ email, password, role: Role.Sales }, { user: { role: Role.Customer } } as any),
+      ).rejects.toThrow('Forbidden');
+    });
+
+    it('should let an admin create a staff account', async () => {
+      const { email, password } = generate(RegisterDto);
+      const user = await controller.register({ email, password, role: Role.Sales }, { user: { role: Role.Admin } } as any);
+      expect(user.role).toBe(Role.Sales);
+    });
+
     it('should return registered user', async () => {
       const { email, password } = generate(RegisterDto);
-      const user = await controller.register({ email, password });
+      const user = await controller.register({ email, password }, {} as any);
       expect(user).toBeDefined();
       expect(user).toEqual({
         email,
@@ -57,12 +71,15 @@ describe('AuthController', () => {
         RegisterDto,
         true,
       );
-      const user = await controller.register({
-        email,
-        password,
-        firstName,
-        lastName,
-      });
+      const user = await controller.register(
+        {
+          email,
+          password,
+          firstName,
+          lastName,
+        },
+        {} as any,
+      );
       expect(user).toBeDefined();
       expect(user).toEqual({
         email,
