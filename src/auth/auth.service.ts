@@ -72,6 +72,10 @@ export class AuthService implements OnModuleInit {
     if (!passwordMatches) {
       return null;
     }
+    // Conta desativada no admin: não entra.
+    if (user.role === Role.Disabled) {
+      return null;
+    }
     const { password, ...toReturn } = user;
     return toReturn as User;
   }

@@ -222,6 +222,12 @@ export class NotificationsService {
       return;
     }
 
+    // Conta desativada: não recebe notificações push.
+    const target = await this.usersService.findUserToSession(userId);
+    if (!target || target.role === Role.Disabled) {
+      return;
+    }
+
     const deviceTokens = await this.getUserDeviceTokens(userId);
     
     if (deviceTokens.length === 0) {

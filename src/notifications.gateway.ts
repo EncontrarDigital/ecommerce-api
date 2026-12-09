@@ -8,8 +8,17 @@ import {
     SubscribeMessage,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { UsersService } from './users/users.service';
+import { REDIS_CLIENT } from './redis/redis.constants';
+import { Role } from './users/models/role.enum';
+import * as cookie from 'cookie';
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const signature = require('cookie-signature');
+
+/** Perfis que podem entrar no canal do próprio perfil. */
+const ROLE_ROOMS = [Role.Admin, Role.Manager, Role.Sales] as string[];
 
 @Injectable()
 @WebSocketGateway({
@@ -22,6 +31,7 @@ import { UsersService } from './users/users.service';
             /\.vercel\.app$/, // Permitir todos os domínios Vercel
             // Origens extra por ambiente (ex.: staging), separadas por vírgula
             ...(process.env.CORS_EXTRA_ORIGINS || '').split(',').map((o) => o.trim()).filter(Boolean),
+            /^https:\/\/[a-z0-9-]+\.encontrarshopping\.com$/, // staging-admin e outros subdomínios
         ],
         credentials: true,
         methods: ['GET', 'POST'],
@@ -46,7 +56,44 @@ export class NotificationsGateway
     private clients: Map<number, string> = new Map(); // userId -> socket.id
     private userEmails: Map<number, string> = new Map(); // userId -> email
 
-    constructor(private usersService: UsersService) {}
+    constructor(
+        private usersService: UsersService,
+        private configService: ConfigService,
+        @Inject(REDIS_CLIENT) private readonly redis: any,
+    ) {}
+
+    /**
+     * Identifica o utilizador pela sessão do browser (cookie *.sid assinado + sessão no Redis),
+     * em vez de confiar no userId enviado pelo cliente.
+     */
+    private async userFromSession(client: Socket): Promise<{ id: number; email: string; role: string } | null> {
+        try {
+            const raw = client.handshake.headers.cookie;
+            if (!raw) return null;
+            const cookies = cookie.parse(raw);
+            const secret = this.configService.get<string>('session.secret', '');
+            // admin.sid / store.sid, com ou sem prefixo (ex.: stg.admin.sid no staging)
+            const names = Object.keys(cookies).filter((n) => /(^|\.)(admin|store)\.sid$/.test(n));
+            for (const name of names) {
+                const value = cookies[name];
+                if (!value?.startsWith('s:')) continue;
+                const sid = signature.unsign(value.slice(2), secret);
+                if (!sid) continue;
+                const data: string | null = await new Promise((resolve) =>
+                    this.redis.get(`sess:${sid}`, (err: any, res: string | null) => resolve(err ? null : res)),
+                );
+                const userId = data ? Number(JSON.parse(data)?.passport?.user) : NaN;
+                if (!userId) continue;
+                const user = await this.usersService.findUserToSession(userId);
+                if (user && user.role !== Role.Disabled) {
+                    return { id: user.id, email: user.email, role: user.role };
+                }
+            }
+        } catch (e) {
+            console.error('Socket auth error:', e?.message);
+        }
+        return null;
+    }
 
     afterInit(server: Server) {
         console.log('🚀 WebSocket server initialized for notifications');
@@ -54,29 +101,19 @@ export class NotificationsGateway
     }
 
     async handleConnection(client: Socket) {
-        const userId = Number(client.handshake.query.userId);
-        console.log('🔌 Connection attempt from userId:', userId, 'transport:', client.conn.transport.name);
-        
-        if (userId && !isNaN(userId)) {
-            try {
-                // Buscar o email do usuário
-                const user = await this.usersService.getUser(userId);
-                const userEmail = user?.email || `user-${userId}`;
-                
-                this.clients.set(userId, client.id);
-                this.userEmails.set(userId, userEmail);
-                
-                console.log(`✅ User ${userEmail} (ID: ${userId}) connected with socket ${client.id}`);
-                console.log(`📊 Total connected clients: ${this.clients.size}`);
-            } catch (error) {
-                console.error(`❌ Error fetching user ${userId}:`, error.message);
-                this.clients.set(userId, client.id);
-                console.log(`✅ User ID ${userId} connected with socket ${client.id}`);
-                console.log(`📊 Total connected clients: ${this.clients.size}`);
-            }
-        } else {
-            console.warn('⚠️ Connection attempt without valid userId');
+        const user = await this.userFromSession(client);
+        if (!user) {
+            // Sem sessão válida (ou conta desativada): não recebe notificações.
+            client.disconnect(true);
+            return;
         }
+        client.data.user = user;
+        this.clients.set(user.id, client.id);
+        this.userEmails.set(user.id, user.email);
+        if (ROLE_ROOMS.includes(user.role)) {
+            client.join(`role_${user.role}`);
+        }
+        console.log(`✅ User ${user.email} (ID: ${user.id}, ${user.role}) connected with socket ${client.id}`);
     }
 
     handleDisconnect(client: Socket) {
@@ -107,18 +144,23 @@ export class NotificationsGateway
         this.server.to(`role_${role}`).emit('notification', payload);
     }
 
+    /** Encomendas novas/alteradas: só para a equipa que gere encomendas (admin e manager). */
     broadcastOrderCreated(order: any) {
         console.log('📦 Broadcasting order created:', order.id);
-        this.server.emit('order:created', order);
+        this.server.to(['role_admin', 'role_manager']).emit('order:created', order);
     }
 
     broadcastOrderUpdated(order: any) {
         console.log('📝 Broadcasting order updated:', order.id);
-        this.server.emit('order:updated', order);
+        this.server.to(['role_admin', 'role_manager']).emit('order:updated', order);
     }
 
+    /** Só pode entrar no canal do próprio perfil (definido pela sessão, não pelo cliente). */
     @SubscribeMessage('joinRole')
     handleJoinRole(client: Socket, role: string) {
-        client.join(`role_${role}`);
+        const user = client.data?.user;
+        if (user && user.role === role && ROLE_ROOMS.includes(role)) {
+            client.join(`role_${role}`);
+        }
     }
 }
