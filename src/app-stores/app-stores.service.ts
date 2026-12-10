@@ -72,7 +72,8 @@ export class AppStoresService {
       await this.saveBreakdown(platform, r);
       await this.saveReviews(platform, r);
       st.lastSyncAt = new Date();
-      st.lastError = r.warnings.length ? r.warnings.join(' · ').slice(0, 1000) : null;
+      // avisos parciais (a sincronização correu) ficam marcados com 'AVISO:' para o admin os distinguir de falhas
+      st.lastError = r.warnings.length ? ('AVISO: ' + r.warnings.join(' · ')).slice(0, 1000) : null;
       if (r.liveVersion !== undefined) st.liveVersion = r.liveVersion;
       if (r.releaseState !== undefined) st.releaseState = r.releaseState;
       this.logger.log(`${platform}: ${r.daily.length} dias, ${r.reviews.length} avaliações${r.warnings.length ? ' · avisos: ' + r.warnings.join(' | ') : ''}`);

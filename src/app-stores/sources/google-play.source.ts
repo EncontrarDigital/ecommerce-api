@@ -61,7 +61,12 @@ export class GooglePlaySource {
       try {
         await this.bucketStats(auth, days, row, out.breakdown, out);
       } catch (e) {
-        out.warnings.push('Relatórios de instalações: ' + this.msg(e));
+        const st = (e as any)?.response?.status || (e as any)?.code;
+        out.warnings.push(
+          st === 403
+            ? 'Sem acesso aos relatórios de instalações. Na Play Console, a service account precisa de "Ver informações da app e transferir relatórios em massa" (a Google pode demorar até 48 h a aplicar).'
+            : 'Relatórios de instalações: ' + this.msg(e),
+        );
       }
     } else out.warnings.push('Relatórios de instalações: falta GOOGLE_PLAY_REPORTS_BUCKET');
 
