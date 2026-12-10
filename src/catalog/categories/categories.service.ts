@@ -9,6 +9,7 @@ import { NotFoundError } from '../../errors/not-found.error';
 import { NotRelatedError } from '../../errors/not-related.error';
 import { CategoryGroup } from './models/category-group.entity';
 import { ProductsService } from '../products/products.service';
+import { isPublicProduct } from '../products/product-approval';
 
 @Injectable()
 export class CategoriesService {
@@ -188,7 +189,7 @@ export class CategoriesService {
     );
       
     if (!withHidden) {
-      const visibleProducts = uniqueProducts.filter((product) => product.visible);
+      const visibleProducts = uniqueProducts.filter((product) => isPublicProduct(product));
       return visibleProducts;
     }
     
@@ -252,7 +253,7 @@ export class CategoriesService {
     );
     
     if (!withHidden) {
-      return uniqueProducts.filter((product) => product.visible);
+      return uniqueProducts.filter((product) => isPublicProduct(product));
     }
     return uniqueProducts;
   }
@@ -339,7 +340,7 @@ export class CategoriesService {
     );
     
     // Filter by visibility if needed
-    let products = withHidden ? uniqueProducts : uniqueProducts.filter((product) => product.visible);
+    let products = withHidden ? uniqueProducts : uniqueProducts.filter((product) => isPublicProduct(product));
     
     
     const total = products.length;

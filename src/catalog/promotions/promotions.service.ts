@@ -9,6 +9,7 @@ import { PromotionCreateDto } from './dto/promotion-create.dto';
 import { PromotionUpdateDto } from './dto/promotion-update.dto';
 import { ProductsService } from '../products/products.service';
 import { Product } from '../products/models/product.entity';
+import { isPublicProduct } from '../products/product-approval';
 
 @Injectable()
 export class PromotionsService {
@@ -122,7 +123,7 @@ export class PromotionsService {
     let products = promotion.products;
     
     if (!withHidden) {
-      products = products.filter((product) => product.visible);
+      products = products.filter((product) => isPublicProduct(product));
     }
     
     // Enrich products with promotion information
@@ -159,7 +160,7 @@ export class PromotionsService {
   ): Promise<Product[]> {
     const promotion = await this.getPromotionBySlug(slug, true);
     if (!withHidden) {
-      return promotion.products.filter((product) => product.visible);
+      return promotion.products.filter((product) => isPublicProduct(product));
     }
     return promotion.products;
   }

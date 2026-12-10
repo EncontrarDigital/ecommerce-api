@@ -103,7 +103,9 @@ async function bootstrap() {
         'https://encontrarshopping.com',
         'https://www.encontrarshopping.com',
         'https://www.admin.encontrarshopping.com',
-        'http://localhost:3101' // Local development frontend
+        'http://localhost:3101', // Local development frontend
+        // Origens extra por ambiente (ex.: staging), separadas por vírgula
+        ...(process.env.CORS_EXTRA_ORIGINS || '').split(',').map((o) => o.trim()).filter(Boolean),
       ],
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],

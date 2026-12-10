@@ -37,6 +37,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { SplashScreensModule } from './splash-screens/splash-screens.module';
 import { BannersModule } from './banners/banners.module';
 import { HealthModule } from './health/health.module';
+import { AppStoresModule } from './app-stores/app-stores.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 import { PaymentsModule } from './payments/payments.module';
 import { DeliverySettingsModule } from './delivery-settings/delivery-settings.module';
@@ -110,6 +111,7 @@ import { ChatModule } from './chat/chat.module';
     BannersModule,
     HealthModule,
     WebhooksModule,
+    AppStoresModule,
     PaymentsModule,
     DeliverySettingsModule,
     SearchTagsModule,
@@ -165,14 +167,14 @@ export class AppModule {
         secret: this.configService.get<string>('session.secret', ''),
         resave: false,
         saveUninitialized: false,
-        name: isAdmin ? 'admin.sid' : 'store.sid',
+        name: (process.env.SESSION_COOKIE_PREFIX || '') + (isAdmin ? 'admin.sid' : 'store.sid'),
         cookie: {
           httpOnly: true,
           secure: nodeEnv === 'production',
           sameSite: nodeEnv === 'production' ? 'none' : 'lax',
           maxAge: this.configService.get<number>('session.maxAge'),
           path: '/',
-          domain: nodeEnv === 'production' ? '.encontrarshopping.com' : sessionDomain,
+          domain: process.env.SESSION_COOKIE_DOMAIN || (nodeEnv === 'production' ? '.encontrarshopping.com' : sessionDomain),
         },
       })(req, res, next);
 

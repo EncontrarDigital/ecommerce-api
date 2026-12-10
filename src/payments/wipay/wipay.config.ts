@@ -18,6 +18,13 @@ export interface WipayConfig {
   /** Tempo sem callback ao fim do qual uma tentativa é dada como expirada */
   attemptTtlMinutes: number;
   currency: string;
+  /** URL pública (https) do callback dos levantamentos; por omissão <callbackUrl>/cashouts */
+  cashoutCallbackUrl?: string;
+  /** IBAN da empresa: único destino dos levantamentos do tipo "empresa" */
+  companyIban?: string;
+  companyAccountName?: string;
+  /** Limite diário de levantamentos da WiPay (AOA), dia de Luanda */
+  cashoutDailyLimit: number;
 }
 
 export const WIPAY_CONFIG = 'WIPAY_CONFIG';
@@ -34,6 +41,12 @@ export const wipayConfigFactory = (config: ConfigService): WipayConfig => ({
   unansweredWindowMinutes: Number(config.get('wipay.unansweredWindowMinutes') || 120),
   attemptTtlMinutes: Number(config.get('wipay.attemptTtlMinutes') || 15),
   currency: 'aoa',
+  cashoutCallbackUrl:
+    config.get<string>('wipay.cashoutCallbackUrl') ||
+    (config.get<string>('wipay.callbackUrl') ? `${config.get<string>('wipay.callbackUrl')!.replace(/\/+$/, '')}/cashouts` : undefined),
+  companyIban: config.get<string>('wipay.companyIban') || undefined,
+  companyAccountName: config.get<string>('wipay.companyAccountName') || undefined,
+  cashoutDailyLimit: Number(config.get('wipay.cashoutDailyLimit') || 4_000_000),
 });
 
 /** Método de pagamento online (WiPay)? Usado onde não há injeção da config (ex.: OrdersService) */

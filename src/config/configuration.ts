@@ -54,6 +54,10 @@ export default () => ({
     paymentWindowMinutes: process.env.WIPAY_PAYMENT_WINDOW_MINUTES,
     attemptTtlMinutes: process.env.WIPAY_ATTEMPT_TTL_MINUTES,
     unansweredWindowMinutes: process.env.WIPAY_UNANSWERED_WINDOW_MINUTES,
+    cashoutCallbackUrl: process.env.WIPAY_CASHOUT_CALLBACK_URL,
+    companyIban: process.env.WIPAY_COMPANY_IBAN,
+    companyAccountName: process.env.WIPAY_COMPANY_ACCOUNT_NAME,
+    cashoutDailyLimit: process.env.WIPAY_CASHOUT_DAILY_LIMIT,
   },
   firebase: {
     serviceAccount: process.env.FIREBASE_SERVICE_ACCOUNT,

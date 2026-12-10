@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { Between, Column, In, Repository, Like } from 'typeorm';
 import { Order } from './models/order.entity';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -461,6 +461,10 @@ export class OrdersService {
         order.user &&
         [Role.Admin, Role.Manager, Role.Sales].includes(order.user.role),
       );
+      // nem a equipa pode vender um produto que ainda não foi aprovado (ou foi rejeitado)
+      if (product.approvalStatus && product.approvalStatus !== 'approved') {
+        throw new BadRequestException(`O produto "${product.name}" ainda não foi aprovado e não pode ser vendido.`);
+      }
       // getProduct já traz a promoção ativa: a encomenda grava o preço que o cliente viu
       const price =
         product.hasActivePromotion && typeof product.promotionalPrice === 'number'
