@@ -25,6 +25,7 @@ const ROLE_ROOMS = [Role.Admin, Role.Manager, Role.Sales] as string[];
     cors: {
         origin: [
             'https://admin.encontrarshopping.com',
+            'https://staging-admin.encontrarshopping.com',
             'https://encontrarshopping.com',
             'http://localhost:4200',
             'http://localhost:3000',
@@ -37,7 +38,9 @@ const ROLE_ROOMS = [Role.Admin, Role.Manager, Role.Sales] as string[];
         methods: ['GET', 'POST'],
     },
     path: '/socket.io/', // Path explícito
-    transports: ['polling'], // Apenas polling para Railway (mais confiável)
+    // WebSocket primeiro: com várias réplicas no Railway, o polling cai noutra réplica e dá "Session ID unknown".
+    // O polling continua aceite para os clientes antigos (apps).
+    transports: ['websocket', 'polling'],
     allowEIO3: true,
     pingTimeout: 60000,
     pingInterval: 25000,
@@ -45,7 +48,7 @@ const ROLE_ROOMS = [Role.Admin, Role.Manager, Role.Sales] as string[];
     serveClient: false,
     cookie: false,
     // Configurações adicionais para ambientes cloud
-    allowUpgrades: false, // Não permitir upgrade para WebSocket
+    allowUpgrades: true,
     perMessageDeflate: false, // Desabilitar compressão
 })
 export class NotificationsGateway
