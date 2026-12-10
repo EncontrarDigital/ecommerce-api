@@ -14,6 +14,7 @@ import { User } from 'src/users/models/user.entity';
 import { ShopsService } from '../shops/shops.service';
 import { ProductFilterDto } from './dto/product-filter.dto';
 import { Promotion } from '../promotions/models/promotion.entity';
+import { APPROVED, needsApproval, publicProductSql } from './product-approval';
 
 @Injectable()
 export class ProductsService {
@@ -105,7 +106,7 @@ export class ProductsService {
     }
 
     if (onlyVisible || onlyVisible === undefined) {
-      queryBuilder.andWhere('product.visible = :visible', { visible: true });
+      queryBuilder.andWhere(publicProductSql('product'));
     }
 
     const products = await queryBuilder.orderBy('product.updated', 'DESC').getMany();
@@ -140,6 +141,7 @@ export class ProductsService {
   
     if (!withHidden) {
       whereCondition.visible = true;
+      whereCondition.approvalStatus = APPROVED;
     }
   
     if (user) {
@@ -186,6 +188,14 @@ export class ProductsService {
     product.stock = productData.stock;
     // product.comission = productData.comission;
     product.visible = productData.visible ?? true;
+    // lojistas ficam à espera de aprovação; admin/manager publicam logo
+    if (needsApproval(user?.role)) {
+      product.approvalStatus = 'pending';
+    } else {
+      product.approvalStatus = APPROVED;
+      product.approvedById = user?.id ?? null;
+      product.approvedAt = new Date();
+    }
     product.photosOrder = '';
   
     const shop = await this.shopsRepository.findOne({
@@ -212,8 +222,9 @@ export class ProductsService {
       await this.checkProductPhotosOrder(product, productData.photosOrder);
     }
 
-    // Atualiza os campos existentes
-    Object.assign(product, productData);
+    // Atualiza os campos existentes (o estado de aprovação só muda pelos endpoints de aprovação)
+    const { approvalStatus, rejectionReason, approvedById, approvedAt, ...safeData } = productData as any;
+    Object.assign(product, safeData);
 
     // Recalcula o purchasePrice se necessário
     if (productData.comission !== undefined) {
@@ -416,7 +427,7 @@ export class ProductsService {
       }
     }
     if (onlyVisible || onlyVisible === undefined) {
-      queryBuilder.andWhere('product.visible = :visible', { visible: true });
+      queryBuilder.andWhere(publicProductSql('product'));
     }
 
     const [products, total] = await queryBuilder

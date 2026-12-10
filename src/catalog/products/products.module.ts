@@ -12,6 +12,10 @@ import { Shop } from '../shops/models/shop.entity';
 import { User } from 'src/users/models/user.entity';
 import { ShopsModule } from '../shops/shops.module';
 import { Promotion } from '../promotions/models/promotion.entity';
+import { NotificationsModule } from '../../notifications/notification.module';
+import { RedisModule } from '../../redis/redis.module';
+import { ProductApprovalController } from './product-approval.controller';
+import { ProductApprovalService } from './product-approval.service';
 
 @Module({
   imports: [
@@ -20,9 +24,11 @@ import { Promotion } from '../promotions/models/promotion.entity';
     AttributeTypesModule,
     ShopsModule,
     forwardRef(() => ShopsModule),
+    NotificationsModule,
+    RedisModule,
   ],
-  controllers: [ProductsController],
-  providers: [ProductsService, ProductsExporter, ProductsImporter],
+  controllers: [ProductApprovalController, ProductsController],
+  providers: [ProductsService, ProductsExporter, ProductsImporter, ProductApprovalService],
   exports: [
     ProductsService,
     ProductsExporter,
