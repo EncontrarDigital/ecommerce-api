@@ -39,6 +39,22 @@ export class Product {
   @Column({ default: true })
   visible: boolean;
 
+  /**
+   * Aprovação pela equipa Encontrar. Produtos criados por lojistas entram como 'pending'
+   * e só aparecem no website/apps depois de 'approved'. Ver product-approval.ts.
+   */
+  @Column({ name: 'approval_status', type: 'varchar', length: 10, default: 'approved' })
+  approvalStatus: 'pending' | 'approved' | 'rejected';
+
+  @Column({ name: 'rejection_reason', type: 'text', nullable: true })
+  rejectionReason?: string | null;
+
+  @Column({ name: 'approved_by_id', type: 'int', nullable: true })
+  approvedById?: number | null;
+
+  @Column({ name: 'approved_at', type: 'timestamptz', nullable: true })
+  approvedAt?: Date | null;
+
   @Column()
   description: string;
 

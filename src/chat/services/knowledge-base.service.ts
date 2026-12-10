@@ -4,6 +4,7 @@ import { Repository, ILike, MoreThanOrEqual, LessThanOrEqual } from 'typeorm';
 import { Product } from '../../catalog/products/models/product.entity';
 import { Shop } from '../../catalog/shops/models/shop.entity';
 import { Promotion } from '../../catalog/promotions/models/promotion.entity';
+import { isPublicProduct, publicProductSql } from '../../catalog/products/product-approval';
 
 @Injectable()
 export class KnowledgeBaseService {
@@ -52,7 +53,7 @@ export class KnowledgeBaseService {
         if (promotion.products && promotion.products.length > 0) {
           promotion.products.forEach(product => {
             // Only include visible products with stock
-            if (product.visible && product.stock > 0) {
+            if (isPublicProduct(product) && product.stock > 0) {
               allProducts.push(product);
               productPromotionMap.set(product.id, {
                 promotion,
@@ -138,7 +139,7 @@ export class KnowledgeBaseService {
         .leftJoinAndSelect('product.photos', 'photos'); // Add photos relation
 
       // Only show visible products with stock > 0
-      queryBuilder.andWhere('product.visible = :visible', { visible: true });
+      queryBuilder.andWhere(publicProductSql('product'));
       queryBuilder.andWhere('product.stock > :minStock', { minStock: 0 });
 
       // Add WHERE conditions with OR between them
@@ -399,7 +400,7 @@ export class KnowledgeBaseService {
         .createQueryBuilder('product')
         .leftJoinAndSelect('product.shop', 'shop')
         .leftJoinAndSelect('product.photos', 'photos')
-        .where('product.visible = :visible', { visible: true })
+        .where(publicProductSql('product'))
         .andWhere('product.price > :minPrice', { minPrice: 0 });
 
       // If keywords provided, filter by them
@@ -520,7 +521,7 @@ export class KnowledgeBaseService {
         .createQueryBuilder('product')
         .leftJoinAndSelect('product.shop', 'shop')
         .leftJoinAndSelect('product.photos', 'photos')
-        .where('product.visible = :visible', { visible: true })
+        .where(publicProductSql('product'))
         .andWhere('product.price > :minPrice', { minPrice: 0 });
 
       // If keywords provided, filter by them

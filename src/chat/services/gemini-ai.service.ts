@@ -86,7 +86,7 @@ Responda de forma útil, específica e baseada nos dados:`;
       if (normalizedMessage.includes('caro') || normalizedMessage.includes('expensive') || normalizedMessage.includes('mais custa')) {
         // Get most expensive products
         products = await this.productRepository.find({
-          where: { visible: true },
+          where: { visible: true, approvalStatus: 'approved' },
           relations: ['shop'],
           take: 30,
           order: { price: 'DESC' },
@@ -94,7 +94,7 @@ Responda de forma útil, específica e baseada nos dados:`;
       } else if (normalizedMessage.includes('barato') || normalizedMessage.includes('cheap') || normalizedMessage.includes('menos custa')) {
         // Get cheapest products
         products = await this.productRepository.find({
-          where: { visible: true },
+          where: { visible: true, approvalStatus: 'approved' },
           relations: ['shop'],
           take: 30,
           order: { price: 'ASC' },
@@ -102,7 +102,7 @@ Responda de forma útil, específica e baseada nos dados:`;
       } else {
         // Get a diverse sample of products
         products = await this.productRepository.find({
-          where: { visible: true },
+          where: { visible: true, approvalStatus: 'approved' },
           relations: ['shop'],
           take: 30,
         });
