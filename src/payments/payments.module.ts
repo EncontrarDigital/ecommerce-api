@@ -16,9 +16,11 @@ import { PaymentsAdminService } from './admin/payments-admin.service';
 import { PaymentsAdminController } from './admin/payments-admin.controller';
 import { OrdersModule } from '../sales/orders/orders.module';
 import { ProductsModule } from '../catalog/products/products.module';
+import { PaymentMethodsModule } from '../sales/payment-methods/payment-methods.module';
+import { NotificationsModule } from '../notifications/notification.module';
 
 @Module({
-  imports: [ConfigModule, RedisModule, TypeOrmModule.forFeature([PaymentTransaction, WipayCashout]), OrdersModule, ProductsModule],
+  imports: [ConfigModule, RedisModule, TypeOrmModule.forFeature([PaymentTransaction, WipayCashout]), OrdersModule, ProductsModule, PaymentMethodsModule, NotificationsModule],
   providers: [
     { provide: WIPAY_CONFIG, useFactory: wipayConfigFactory, inject: [ConfigService] },
     WipayClient,

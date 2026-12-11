@@ -17,6 +17,9 @@ import { MailModule } from '../../mail/mail.module';
 import { NotificationsService } from 'src/notifications/notification.service';
 import { NotificationsModule } from 'src/notifications/notification.module';
 import { ShopsModule } from 'src/catalog/shops/shops.module';
+import { RedisModule } from '../../redis/redis.module';
+import { OrderIdempotencyService } from './order-idempotency.service';
+import { OrderSlaService } from './order-sla.service';
 
 @Module({
   imports: [
@@ -27,9 +30,10 @@ import { ShopsModule } from 'src/catalog/shops/shops.module';
     DeliveryMethodsModule,
     PaymentMethodsModule,
     MailModule,
-    NotificationsModule
+    NotificationsModule,
+    RedisModule,
   ],
-  providers: [OrdersService, OrdersSubscriber, OrdersExporter, OrdersImporter],
+  providers: [OrdersService, OrderIdempotencyService, OrderSlaService, OrdersSubscriber, OrdersExporter, OrdersImporter],
   controllers: [OrdersController],
   exports: [OrdersService, OrdersExporter, OrdersImporter],
 })

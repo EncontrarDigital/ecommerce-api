@@ -48,6 +48,16 @@ export class Order {
   })
   status: OrderStatus;
 
+  /** Última mudança de estado (preenchida por trigger na BD, também para o Core) */
+  @Column({ name: 'status_changed_at', type: 'timestamptz', nullable: true, insert: false, update: false })
+  statusChangedAt?: Date | null;
+
+  @Column({ name: 'cancellation_reason', type: 'varchar', length: 40, nullable: true })
+  cancellationReason?: string | null;
+
+  @Column({ name: 'cancellation_note', type: 'text', nullable: true })
+  cancellationNote?: string | null;
+
   @OneToOne(() => OrderDelivery, (delivery) => delivery.order, {
     cascade: true,
     onUpdate: 'CASCADE',

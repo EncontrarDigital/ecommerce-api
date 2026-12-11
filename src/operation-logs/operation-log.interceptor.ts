@@ -44,6 +44,10 @@ export class OperationLogInterceptor implements NestInterceptor {
     if (controller === 'ProductPhotosController' && handler === 'addProductPhoto') {
       return next.handle();
     }
+    // Logins são registados pelo LocalAuthGuard (com IP, dispositivo e tentativas falhadas)
+    if (controller === 'AuthController' && handler === 'login') {
+      return next.handle();
+    }
 
     if (!user || !action || !entity) {
       return next.handle();
