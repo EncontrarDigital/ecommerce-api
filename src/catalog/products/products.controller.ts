@@ -35,11 +35,13 @@ import { ReqUser } from '../../auth/decorators/user.decorator';
 import { User } from '../../users/models/user.entity';
 import { ProductFilterDto } from './dto/product-filter.dto';
 import { Request } from 'express';
+import { DataSource } from 'typeorm';
+import { assertCanEditProduct, resubmitIfRejected } from './product-ownership';
 
 @ApiTags('products')
 @Controller('products')
 export class ProductsController {
-  constructor(private productsService: ProductsService) {}
+  constructor(private productsService: ProductsService, private readonly db: DataSource) {}
 
   @Get()
   @ApiOkResponse({ type: [Product], description: 'List of all products' })
@@ -104,8 +106,12 @@ export class ProductsController {
   async updateProduct(
     @Param('id', ParseIntPipe) id: number,
     @Body() product: ProductUpdateDto,
+    @ReqUser() user: User,
   ): Promise<Product> {
-    return await this.productsService.updateProduct(id, product);
+    await assertCanEditProduct(this.db, id, user);
+    const updated = await this.productsService.updateProduct(id, product);
+    await resubmitIfRejected(this.db, id, user);
+    return updated;
   }
 
   @Delete('/:id')
@@ -114,7 +120,8 @@ export class ProductsController {
   @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiNotFoundResponse({ description: 'Product not found' })
   @ApiOkResponse({ description: 'Product deleted' })
-  async deleteProduct(@Param('id', ParseIntPipe) id: number): Promise<void> {
+  async deleteProduct(@Param('id', ParseIntPipe) id: number, @ReqUser() user: User): Promise<void> {
+    await assertCanEditProduct(this.db, id, user);
     await this.productsService.deleteProduct(id);
   }
 
@@ -128,7 +135,9 @@ export class ProductsController {
   async updateProductAttributes(
     @Param('id', ParseIntPipe) id: number,
     @Body() attributes: AttributeDto[],
+    @ReqUser() user: User,
   ): Promise<Product> {
+    await assertCanEditProduct(this.db, id, user);
     return await this.productsService.updateProductAttributes(id, attributes);
   }
 
