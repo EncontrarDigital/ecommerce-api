@@ -139,38 +139,68 @@ export class ShopkeeperSalesService {
     await this.shopkeeperSalesRepository.remove(sale);
   }
 
-  async findAllForUser(user: User, filters?: ShopkeeperSaleFilterDto): Promise<ShopkeeperSale[]> {
+  /**
+   * Vendas da loja do utilizador, a partir das encomendas reais (order_items dos produtos da loja).
+   * A tabela shopkeeper_sales nunca chegou a ser preenchida, por isso o relatório estava sempre vazio.
+   * Fora: canceladas, falhadas, reembolsadas e checkouts online à espera de pagamento.
+   * Formato igual ao anterior (order_number, created, products[{ product, quantity }]) + estado e valores.
+   */
+  async findAllForUser(user: User, filters?: ShopkeeperSaleFilterDto): Promise<any[]> {
     const shop = await this.shopRepository.findOne({ where: { user: { id: user.id } } });
     if (!shop) throw new NotFoundException('User does not have a shop');
-    
-    const query = this.shopkeeperSalesRepository.createQueryBuilder('sale')
-      .leftJoinAndSelect('sale.shop', 'shop')
-      .leftJoinAndSelect('sale.products', 'saleProduct')
-      .leftJoinAndSelect('saleProduct.product', 'product')
-      .where('sale.shop = :shopId', { shopId: shop.id });
 
-    if (filters?.orderNumber) {
-      query.andWhere('sale.order_number ILIKE :orderNumber', { orderNumber: `%${filters.orderNumber}%` });
+    const where: string[] = [
+      'p."shopId" = $1',
+      `o.status NOT IN ('cancelled', 'failed', 'refunded')`,
+      `NOT (o.status = 'pending' AND COALESCE(pay."paymentStatus", '') = 'awaiting_payment')`,
+    ];
+    const params: any[] = [shop.id];
+    const add = (sql: string, value: any) => {
+      params.push(value);
+      where.push(sql.replace('?', `$${params.length}`));
+    };
+    if (filters?.orderNumber) add('o.order_number ILIKE ?', `%${filters.orderNumber}%`);
+    if (filters?.productName) add('p.name ILIKE ?', `%${filters.productName}%`);
+    if (filters?.productId) add('p.id = ?', Number(filters.productId));
+    if (filters?.startDate) {
+      const d = new Date(filters.startDate);
+      d.setHours(0, 0, 0, 0);
+      add('o.created >= ?', d);
     }
-    if (filters?.productName) {
-      query.andWhere('product.name ILIKE :productName', { productName: `%${filters.productName}%` });
-    }
-    if (filters?.productId) {
-      query.andWhere('product.id = :productId', { productId: filters.productId });
-    }
-    if (filters?.startDate || filters?.endDate) {
-      if (filters.startDate) {
-        const startDate = new Date(filters.startDate);
-        startDate.setHours(0, 0, 0, 0);
-        query.andWhere('sale.created >= :startDate', { startDate });
-      }
-      if (filters.endDate) {
-        const endDate = new Date(filters.endDate);
-        endDate.setHours(23, 59, 59, 999);
-        query.andWhere('sale.created <= :endDate', { endDate });
-      }
+    if (filters?.endDate) {
+      const d = new Date(filters.endDate);
+      d.setHours(23, 59, 59, 999);
+      add('o.created <= ?', d);
     }
 
-    return query.getMany();
+    const rows: any[] = await this.shopRepository.manager.query(
+      `SELECT o.id AS "orderId", o.order_number, o.created, o.status,
+              p.id AS "productId", p.name AS "productName", p."purchasePrice",
+              oi.quantity, oi.price
+         FROM order_items oi
+         JOIN products p ON p.id = oi."productId"
+         JOIN orders o ON o.id = oi."orderId"
+         LEFT JOIN order_payments pay ON pay.id = o."paymentId"
+        WHERE ${where.join(' AND ')}
+        ORDER BY o.created DESC`,
+      params,
+    );
+
+    const byOrder = new Map<number, any>();
+    for (const r of rows) {
+      let sale = byOrder.get(r.orderId);
+      if (!sale) {
+        sale = { id: r.orderId, order_number: r.order_number || `#${r.orderId}`, created: r.created, status: r.status, products: [] };
+        byOrder.set(r.orderId, sale);
+      }
+      sale.products.push({
+        product: { id: r.productId, name: r.productName },
+        quantity: Number(r.quantity),
+        price: Number(r.price),
+        // o que a loja recebe por unidade (preço de compra; a diferença é a comissão)
+        purchasePrice: r.purchasePrice != null ? Number(r.purchasePrice) : null,
+      });
+    }
+    return [...byOrder.values()];
   }
 } 
