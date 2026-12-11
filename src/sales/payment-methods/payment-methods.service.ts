@@ -7,6 +7,7 @@ import { PaymentMethodDto } from './dto/payment-method.dto';
 import { PaymentMethodStatusDto } from './dto/payment-method-status.dto';
 import { NotFoundError } from '../../errors/not-found.error';
 import { isOnlinePaymentMethod } from '../../payments/wipay/wipay.config';
+import { PaymentHealthService } from './payment-health.service';
 
 @Injectable()
 export class PaymentMethodsService {
@@ -14,6 +15,7 @@ export class PaymentMethodsService {
     @InjectRepository(PaymentMethod)
     private readonly paymentMethodsRepository: Repository<PaymentMethod>,
     private readonly config: ConfigService,
+    private readonly health: PaymentHealthService,
   ) {}
 
   /** Todos os métodos, incluindo os desligados (admin, exportação, importações) */
@@ -27,16 +29,26 @@ export class PaymentMethodsService {
       where: { enabledWeb: true },
       order: { id: 'ASC' },
     });
-    return methods.filter((m) => this.isAvailableOnWeb(m));
+    const paused = await this.health.isPaused();
+    return methods.filter((m) => this.isAvailableOnWeb(m, paused));
   }
 
-  /** O cliente pode usar este método no website agora? */
-  isAvailableOnWeb(method: PaymentMethod): boolean {
+  /**
+   * O cliente pode usar este método no website agora?
+   * WiPay: ligada no servidor, ligada no admin e sem pausa automática (falhas seguidas).
+   */
+  isAvailableOnWeb(method: PaymentMethod, onlinePaused = false): boolean {
     if (!method.enabledWeb) return false;
     if (isOnlinePaymentMethod(method.name)) {
-      return this.config.get<string>('wipay.enabled') === 'true';
+      return this.config.get<string>('wipay.enabled') === 'true' && !onlinePaused;
     }
     return true;
+  }
+
+  /** Igual a isAvailableOnWeb, a consultar a pausa automática */
+  async isAvailableOnWebNow(method: PaymentMethod): Promise<boolean> {
+    if (!isOnlinePaymentMethod(method.name)) return this.isAvailableOnWeb(method);
+    return this.isAvailableOnWeb(method, await this.health.isPaused());
   }
 
   async getMethod(id: number): Promise<PaymentMethod> {

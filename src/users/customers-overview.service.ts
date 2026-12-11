@@ -7,7 +7,7 @@ const ORDER_TOTALS_CTE = `
   WITH ot AS (
     SELECT o.id, o."userId", o.created, o.status, o.order_number, o.source,
       o."contactPhone", o."contactEmail", o."fullName",
-      d.city, d.address, pm.name AS "paymentMethod",
+      d.city, d.address, pm.name AS "paymentMethod", p."paymentStatus" AS "paymentStatus",
       (SELECT COALESCE(SUM(i.quantity), 0) FROM order_items i WHERE i."orderId" = o.id) AS "itemsCount",
       COALESCE((SELECT SUM(i.price * i.quantity) FROM order_items i WHERE i."orderId" = o.id), 0)
         + COALESCE(d.price, 0) + COALESCE(pm.price, 0) AS total
@@ -20,6 +20,8 @@ const ORDER_TOTALS_CTE = `
 
 /** Estados que não contam para o total gasto. */
 const NOT_SPENT = `('cancelled', 'failed', 'refunded')`;
+/** Pagamento online por confirmar também não conta */
+const PAID_OR_OFFLINE = `COALESCE(ot."paymentStatus", '') <> 'awaiting_payment'`;
 
 export interface CustomerSummary {
   id: number;
@@ -50,7 +52,7 @@ export class CustomersOverviewService {
       SELECT u.id, u.email, u."firstName", u."lastName", u.registered,
         u.default_phone AS "defaultPhone", u.default_address AS "defaultAddress", u.default_city AS "defaultCity",
         COUNT(ot.id)::int AS "ordersCount",
-        COALESCE(SUM(ot.total) FILTER (WHERE ot.status NOT IN ${NOT_SPENT}), 0)::float AS "totalSpent",
+        COALESCE(SUM(ot.total) FILTER (WHERE ot.status NOT IN ${NOT_SPENT} AND ${PAID_OR_OFFLINE}), 0)::float AS "totalSpent",
         MAX(ot.created) AS "lastOrderAt",
         (ARRAY_AGG(ot."contactPhone" ORDER BY ot.created DESC) FILTER (WHERE NULLIF(TRIM(ot."contactPhone"), '') IS NOT NULL))[1] AS "lastOrderPhone",
         (ARRAY_AGG(ot.city ORDER BY ot.created DESC) FILTER (WHERE NULLIF(TRIM(ot.city), '') IS NOT NULL))[1] AS "lastOrderCity"
@@ -89,7 +91,7 @@ export class CustomersOverviewService {
     const orders = await this.db.query(
       `${ORDER_TOTALS_CTE}
        SELECT id, order_number AS "orderNumber", created, status, source, "itemsCount"::int, total::float,
-         "paymentMethod", city, address, "contactPhone"
+         "paymentMethod", "paymentStatus", city, address, "contactPhone"
        FROM ot WHERE "userId" = $1 ORDER BY created DESC`,
       [userId],
     );
@@ -138,7 +140,10 @@ export class CustomersOverviewService {
       [userId],
     );
 
-    const spentOrders = orders.filter((o: any) => !['cancelled', 'failed', 'refunded'].includes(o.status));
+    // Pagamento online ainda por confirmar não conta como gasto
+    const spentOrders = orders.filter(
+      (o: any) => !['cancelled', 'failed', 'refunded'].includes(o.status) && o.paymentStatus !== 'awaiting_payment',
+    );
     const totalSpent = spentOrders.reduce((a: number, o: any) => a + Number(o.total || 0), 0);
 
     return {

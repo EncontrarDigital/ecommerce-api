@@ -1,5 +1,6 @@
 import {
   BadGatewayException,
+  BadRequestException,
   ConflictException,
   Inject,
   Injectable,
@@ -22,6 +23,12 @@ import {
   PaymentTransactionType,
 } from '../models/payment-transaction.entity';
 import { Order } from '../../sales/orders/models/order.entity';
+import { PaymentHealthService } from '../../sales/payment-methods/payment-health.service';
+import { PaymentMethodsService } from '../../sales/payment-methods/payment-methods.service';
+import { NotificationsService } from '../../notifications/notification.service';
+import { NotificationType } from '../../notifications/models/notification.entity';
+import { Role } from '../../users/models/role.enum';
+import { isOnlinePaymentMethod } from './wipay.config';
 import { OrderStatus } from '../../sales/orders/models/order-status.enum';
 import { OrderPayment } from '../../sales/orders/models/order-payment.entity';
 import { OrdersService } from '../../sales/orders/orders.service';
@@ -77,6 +84,9 @@ export class WipayService {
     private readonly signature: WipaySignatureVerifier,
     private readonly ordersService: OrdersService,
     private readonly productsService: ProductsService,
+    private readonly health: PaymentHealthService,
+    private readonly paymentMethods: PaymentMethodsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   // ---------------------------------------------------------------- checkout
@@ -106,6 +116,10 @@ export class WipayService {
     }
     // Desligada no admin (ex.: WiPay em baixo): não abrir novos checkouts
     if (order.payment?.method && order.payment.method.enabledWeb === false) {
+      throw new ServiceUnavailableException(['online payments are temporarily unavailable']);
+    }
+    // Pausa automática depois de várias falhas seguidas da WiPay
+    if (await this.health.isPaused()) {
       throw new ServiceUnavailableException(['online payments are temporarily unavailable']);
     }
     if (order.status !== OrderStatus.Pending) {
@@ -171,6 +185,10 @@ export class WipayService {
         finalizedAt: new Date(),
       });
       this.logger.error(`WiPay recusou o pagamento da encomenda ${order.id}: ${result.code} ${result.message}`);
+      // Falha do lado da WiPay (rede, 5xx, limite): conta para a pausa automática; erros de dados (4xx) não
+      if (result.status === 0 || result.status >= 500 || result.status === 429) {
+        await this.onProviderFailure(`${result.code}: ${result.message}`);
+      }
       if (result.status === 429) {
         throw new ServiceUnavailableException(['payment provider busy, try again shortly']);
       }
@@ -178,6 +196,7 @@ export class WipayService {
     }
 
     await this.transactions.update(tx.id, { status: TxStatus.Pending, checkoutUrl: result.checkoutUrl });
+    await this.health.recordSuccess();
     await this.setPaymentStatus(order, OnlinePaymentStatus.Awaiting);
     return { checkoutUrl: result.checkoutUrl, token: tx.publicToken, expiresAt: tx.expiresAt };
   }
@@ -290,6 +309,15 @@ export class WipayService {
     const order = await this.findOrder(tx.orderId);
     if (!order) return;
 
+    // O cliente mudou para pagamento na entrega e mesmo assim pagou online: decidir à mão
+    if (!this.isWipayOrder(order)) {
+      await this.flagForReview(
+        tx,
+        `pago online depois de mudar para ${order.payment?.method?.name || 'outro método'} (reembolsar ou atualizar a encomenda)`,
+      );
+      return;
+    }
+
     if (order.status === OrderStatus.Pending) {
       // Paga = em curso (open) + paymentStatus paid; 'confirmed' é o fecho da encomenda depois da entrega
       const confirmed = await this.transitionOrder(order.id, OrderStatus.Pending, OrderStatus.Open);
@@ -317,6 +345,75 @@ export class WipayService {
 
     // open/delivered/confirmed sem outra transação aceite: marca como pago
     await this.setPaymentStatus(order, OnlinePaymentStatus.Paid);
+  }
+
+  // ----------------------------------------------------- trocar de método
+
+  /**
+   * O cliente não conseguiu pagar online (ex.: WiPay em baixo) e passa a MESMA encomenda
+   * para um método na entrega, sem refazer o carrinho. Prova de posse: token público ou id + email.
+   */
+  async switchToOfflineMethod(
+    ref: { token?: string; orderId?: number; contactEmail?: string },
+    methodId: number,
+  ): Promise<{ orderId: number; orderNumber?: string; paymentMethod: string }> {
+    let order: Order | null = null;
+    if (ref.token) {
+      const tx = await this.findByToken(ref.token);
+      order = await this.findOrder(tx.orderId);
+    } else if (ref.orderId && ref.contactEmail) {
+      order = await this.findOrder(ref.orderId);
+      if (order && order.contactEmail.trim().toLowerCase() !== ref.contactEmail.trim().toLowerCase()) order = null;
+    }
+    if (!order) throw new NotFoundException(['order not found']);
+    if (!this.isWipayOrder(order)) throw new ConflictException(['order is not paid online']);
+    if (order.status !== OrderStatus.Pending) throw new ConflictException([`order is ${order.status}`]);
+
+    const attempts = await this.transactions.find({ where: { orderId: order.id, type: PaymentTransactionType.Payment } });
+    if (attempts.some((t) => t.status === TxStatus.Accepted)) throw new ConflictException(['order already paid']);
+
+    const method = await this.paymentMethods.getMethod(methodId);
+    if (isOnlinePaymentMethod(method.name)) throw new BadRequestException(['choose a payment method on delivery']);
+    if (!(await this.paymentMethods.isAvailableOnWebNow(method))) {
+      throw new BadRequestException(['Este método de pagamento está temporariamente indisponível. Escolha outro método.']);
+    }
+
+    await this.dataSource
+      .getRepository(OrderPayment)
+      .update(order.payment.id, { method: { id: method.id } as any, paymentStatus: 'pending' });
+    // Tentativas abertas deixam de contar; um pagamento tardio vai para revisão (ver onAccepted)
+    await this.dataSource
+      .createQueryBuilder()
+      .update(PaymentTransaction)
+      .set({ status: TxStatus.Expired, finalizedAt: new Date() })
+      .where('"orderId" = :id', { id: order.id })
+      .andWhere('status IN (:...open)', { open: OPEN_STATUSES })
+      .callListeners(false)
+      .execute();
+
+    this.logger.log(`Encomenda ${order.order_number ?? order.id} passou de pagamento online para ${method.name}`);
+    // A encomenda passa a valer: email ao cliente e avisos às lojas/equipa (adiados até aqui)
+    this.notifyPaid(order.id);
+    return { orderId: order.id, orderNumber: order.order_number, paymentMethod: method.name };
+  }
+
+  // ------------------------------------------------- pausa automática (breaker)
+
+  private async onProviderFailure(error: string) {
+    const tripped = await this.health.recordFailure(error);
+    if (!tripped) return;
+    for (const role of [Role.Admin, Role.Manager]) {
+      await this.notifications
+        .notifyUsersByRole({
+          role,
+          title: 'Pagamento online em pausa (WiPay)',
+          message:
+            'A WiPay falhou várias vezes seguidas. O pagamento online ficou escondido no website durante 15 minutos; os clientes podem pagar na entrega. Pode reativar em Métodos de pagamento.',
+          type: NotificationType.SYSTEM,
+          actionUrl: '/sales/payment-methods',
+        })
+        .catch((e: Error) => this.logger.warn(`Aviso de pausa da WiPay falhou: ${e.message}`));
+    }
   }
 
   // ------------------------------------------------------------ expiração (job)
