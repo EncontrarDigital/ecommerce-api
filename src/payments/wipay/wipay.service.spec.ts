@@ -1,3 +1,4 @@
+import { PaymentHealthService } from '../../sales/payment-methods/payment-health.service';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { WipayService } from './wipay.service';
 import { WipayConfig } from './wipay.config';
@@ -109,6 +110,9 @@ describe('WipayService', () => {
       signature,
       ordersService,
       productsService,
+      new PaymentHealthService(),
+      { getMethod: jest.fn(), isAvailableOnWebNow: jest.fn().mockResolvedValue(true) } as any,
+      { notifyUsersByRole: jest.fn().mockResolvedValue([]) } as any,
     );
   });
 

@@ -15,6 +15,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { WipayService } from './wipay.service';
 import { WipayCheckoutDto } from './dto/wipay-checkout.dto';
+import { WipaySwitchMethodDto } from './dto/wipay-switch-method.dto';
 
 @ApiTags('payments')
 @Controller('payments/wipay')
@@ -39,6 +40,16 @@ export class WipayController {
   @HttpCode(200)
   retry(@Param('token', new ParseUUIDPipe()) token: string) {
     return this.wipay.retryCheckout(token);
+  }
+
+  /** Não conseguiu pagar online: a mesma encomenda passa a pagamento na entrega */
+  @Post('switch-method')
+  @HttpCode(200)
+  switchMethod(@Body() body: WipaySwitchMethodDto) {
+    return this.wipay.switchToOfflineMethod(
+      { token: body.token, orderId: body.orderId, contactEmail: body.contactEmail },
+      body.methodId,
+    );
   }
 }
 

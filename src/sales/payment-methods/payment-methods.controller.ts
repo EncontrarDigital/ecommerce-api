@@ -13,6 +13,7 @@ import { PaymentMethodsService } from './payment-methods.service';
 import { PaymentMethod } from './models/payment-method.entity';
 import { PaymentMethodDto } from './dto/payment-method.dto';
 import { PaymentMethodStatusDto } from './dto/payment-method-status.dto';
+import { PaymentHealth, PaymentHealthService } from './payment-health.service';
 import { Role } from '../../users/models/role.enum';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import {
@@ -28,7 +29,25 @@ import {
 @ApiTags('payment methods')
 @Controller('payment-methods')
 export class PaymentMethodsController {
-  constructor(private readonly paymentMethodsService: PaymentMethodsService) {}
+  constructor(
+    private readonly paymentMethodsService: PaymentMethodsService,
+    private readonly health: PaymentHealthService,
+  ) {}
+
+  /** Estado da pausa automática do pagamento online (falhas seguidas da WiPay) */
+  @Roles(Role.Admin, Role.Manager)
+  @Get('online-health')
+  async getOnlineHealth(): Promise<PaymentHealth> {
+    return this.health.status();
+  }
+
+  /** Reativar o pagamento online já, sem esperar pelo fim da pausa */
+  @Roles(Role.Admin, Role.Manager)
+  @Post('online-health/reset')
+  async resetOnlineHealth(): Promise<PaymentHealth> {
+    await this.health.reset();
+    return this.health.status();
+  }
 
   @Get()
   @ApiOkResponse({
