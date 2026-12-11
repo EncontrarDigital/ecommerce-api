@@ -74,7 +74,7 @@ export class ShopkeeperSalesController {
   @Get('my/findAllForUser')
   @UseGuards(SessionAuthGuard)
   @ApiOkResponse({ type: [ShopkeeperSale], description: 'List of ShopkeeperSales for logged user' })
-  async findMySales(@ReqUser() user: User, @Query() filters: ShopkeeperSaleFilterDto): Promise<ShopkeeperSale[]> {
+  async findMySales(@ReqUser() user: User, @Query() filters: ShopkeeperSaleFilterDto): Promise<any[]> {
     if (!user) throw new UnauthorizedException('User not authenticated');
     return this.shopkeeperSalesService.findAllForUser(user, filters);
   }

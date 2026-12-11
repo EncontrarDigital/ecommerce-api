@@ -36,11 +36,15 @@ import { fileResponseSchema } from '../../../local-files/models/file-response.sc
 import { Response } from 'express';
 import { FileDTO } from 'src/local-files/upload.dto';
 import { memoryStorage } from 'multer';
+import { DataSource } from 'typeorm';
+import { ReqUser } from '../../../auth/decorators/user.decorator';
+import { User } from '../../../users/models/user.entity';
+import { assertCanEditProduct } from '../product-ownership';
 
 @ApiTags('products')
 @Controller('products/:id')
 export class ProductPhotosController {
-  constructor(private productPhotosService: ProductPhotosService) { }
+  constructor(private productPhotosService: ProductPhotosService, private readonly db: DataSource) { }
 
   @Get('photos/:photoId')
   @ApiOkResponse({
@@ -92,7 +96,9 @@ export class ProductPhotosController {
   async addProductPhoto(
     @Param('id', ParseIntPipe) id: number,
     @UploadedFile() file: Express.Multer.File, // ← Tipo real
+    @ReqUser() user: User,
   ): Promise<Product> {
+    await assertCanEditProduct(this.db, id, user);
     const fileDTO: FileDTO = {
       fieldname: file.fieldname,
       originalname: file.originalname,
@@ -113,7 +119,9 @@ export class ProductPhotosController {
   async deleteProductPhoto(
     @Param('id', ParseIntPipe) id: number,
     @Param('photoId', ParseIntPipe) photoId: number,
+    @ReqUser() user: User,
   ): Promise<Product> {
+    await assertCanEditProduct(this.db, id, user);
     return await this.productPhotosService.deleteProductPhoto(id, photoId);
   }
 }
