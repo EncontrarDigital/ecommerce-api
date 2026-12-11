@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import { Role } from '../../users/models/role.enum';
 import { OrdersService } from './orders.service';
+import { OrderIdempotencyService } from './order-idempotency.service';
 import { OrderCreateDto } from './dto/order-create.dto';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { ReqUser } from '../../auth/decorators/user.decorator';
@@ -34,7 +35,10 @@ import { Request } from 'express';
 @ApiTags('orders')
 @Controller('orders')
 export class OrdersController {
-  constructor(private readonly ordersService: OrdersService) {}
+  constructor(
+    private readonly ordersService: OrdersService,
+    private readonly idempotency: OrderIdempotencyService,
+  ) {}
 
   @Post()
   @ApiCreatedResponse({ type: Order, description: 'Order created' })
@@ -45,7 +49,17 @@ export class OrdersController {
     @Body() body: OrderCreateDto,
     @Req() request: Request,
   ): Promise<Order> {
-    return await this.ordersService.createOrder(user?.id ?? null, body, false, request);
+    // Mesmo checkout repetido (duplo clique, dois separadores, rede lenta) → a mesma encomenda
+    const key = this.idempotency.normalize(request.headers['idempotency-key']);
+    if (!key) {
+      return await this.ordersService.createOrder(user?.id ?? null, body, false, request);
+    }
+    return this.idempotency.run(
+      key,
+      body.contactEmail,
+      () => this.ordersService.createOrder(user?.id ?? null, body, false, request),
+      (orderId) => this.ordersService.getOrder(orderId),
+    );
   }
 
   @Roles(Role.Admin, Role.Manager, Role.Sales)
