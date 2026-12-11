@@ -76,7 +76,37 @@ export class ProductApprovalService {
         : { approvalStatus: 'rejected', rejectionReason: why, approvedById: user.id, approvedAt: new Date() },
     );
     this.logger.log(`${user.email} ${action === 'approve' ? 'aprovou' : 'rejeitou'} ${res.affected} produto(s): ${clean.join(',')}`);
+    await this.notifyShops(clean, action, why).catch((e) => this.logger.warn(`Aviso às lojas falhou: ${e?.message}`));
     return { updated: res.affected ?? 0 };
+  }
+
+  /** B. Avisa o dono de cada loja (sino + push) quando os seus produtos são aprovados ou rejeitados */
+  private async notifyShops(ids: number[], action: 'approve' | 'reject', reason: string) {
+    const rows = await this.products.find({ where: { id: In(ids) }, relations: ['shop', 'shop.user'] });
+    const byUser = new Map<number, Product[]>();
+    for (const p of rows) {
+      const uid = (p.shop as any)?.user?.id;
+      if (!uid) continue;
+      byUser.set(uid, [...(byUser.get(uid) || []), p]);
+    }
+    for (const [userId, list] of byUser) {
+      const one = list.length === 1;
+      const names = list.slice(0, 3).map((p) => `«${p.name}»`).join(', ') + (list.length > 3 ? ` e mais ${list.length - 3}` : '');
+      await this.notifications.createNotification({
+        userId,
+        type: NotificationType.PRODUCT,
+        title:
+          action === 'approve'
+            ? one ? 'Produto aprovado' : `${list.length} produtos aprovados`
+            : one ? 'Produto rejeitado' : `${list.length} produtos rejeitados`,
+        message:
+          action === 'approve'
+            ? `${names} ${one ? 'já está' : 'já estão'} visível no Encontrar.`
+            : `${names}: ${reason}. Corrija e guarde de novo para voltar a pedir aprovação.`,
+        relatedEntityId: one ? list[0].id : undefined,
+        actionUrl: one ? `/catalog/products/${list[0].id}` : '/catalog/products',
+      } as any);
+    }
   }
 
   /** De 10 em 10 minutos: se entraram produtos novos por aprovar, avisa admins e managers (um aviso por lote). */

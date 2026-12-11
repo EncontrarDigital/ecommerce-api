@@ -48,6 +48,7 @@ import { SearchTagsModule } from './search-tags/search-tags.module';
 import { ConfigAppModule } from './config/config.module';
 import { ChatModule } from './chat/chat.module';
 
+import { ShopPortalModule } from './shop-portal/shop-portal.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -99,6 +100,7 @@ import { ChatModule } from './chat/chat.module';
     SettingsModule,
     LocalFilesModule,
     CatalogModule,
+    ShopPortalModule,
     SalesModule,
     DashboardModule,
     WishlistsModule,
