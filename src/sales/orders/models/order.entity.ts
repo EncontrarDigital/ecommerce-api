@@ -58,6 +58,16 @@ export class Order {
   @Column({ name: 'cancellation_note', type: 'text', nullable: true })
   cancellationNote?: string | null;
 
+  /** Quem da equipa assumiu a encomenda (validação com cliente e loja) */
+  @Column({ name: 'claimed_by_id', type: 'int', nullable: true })
+  claimedById?: number | null;
+
+  @Column({ name: 'claimed_by_name', type: 'varchar', length: 120, nullable: true })
+  claimedByName?: string | null;
+
+  @Column({ name: 'claimed_at', type: 'timestamptz', nullable: true })
+  claimedAt?: Date | null;
+
   @OneToOne(() => OrderDelivery, (delivery) => delivery.order, {
     cascade: true,
     onUpdate: 'CASCADE',

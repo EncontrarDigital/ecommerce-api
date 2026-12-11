@@ -61,6 +61,48 @@ export class OrderSlaService {
       .andWhere(`COALESCE(p."paymentStatus", '') <> 'awaiting_payment'`);
   }
 
+  /** Assumidas sem decisão: 30 min → lembrete a quem assumiu; 2 h → toda a equipa */
+  private async remindClaimed(now: number) {
+    const claimed = await this.actionable()
+      .andWhere('o.claimed_at IS NOT NULL')
+      .andWhere('o.claimed_at < :t', { t: new Date(now - 30 * MIN) })
+      .select(['o.id', 'o.order_number', 'o.fullName', 'o.claimedAt', 'o.claimedById', 'o.claimedByName'])
+      .getMany();
+    for (const o of claimed) {
+      const age = now - new Date(o.claimedAt as Date).getTime();
+      const num = o.order_number ?? '#' + o.id;
+      // a chave inclui a hora em que foi assumida: se alguém a passar para si, os prazos recomeçam
+      const stamp = new Date(o.claimedAt as Date).getTime();
+      if (age >= 2 * HOUR) {
+        if (!(await this.markSent(o.id, `claimed2h:${stamp}`))) continue;
+        for (const role of [Role.Admin, Role.Manager]) {
+          await this.notifications
+            .notifyUsersByRole({
+              role,
+              title: `Encomenda ${num} em validação há mais de 2 h`,
+              message: `${o.claimedByName || 'Alguém'} assumiu e ainda não decidiu. Ajude a abrir ou cancelar.`,
+              type: NotificationType.ORDER,
+              relatedEntityId: o.id,
+              actionUrl: `/sales/orders/${o.id}`,
+            } as any)
+            .catch(() => undefined);
+        }
+      } else if (o.claimedById) {
+        if (!(await this.markSent(o.id, `claimed30m:${stamp}`))) continue;
+        await this.notifications
+          .createNotification({
+            userId: o.claimedById,
+            title: `Encomenda ${num}: falta decidir`,
+            message: `Assumiu-a há 30 min. Abra ou cancele a encomenda (${o.fullName}).`,
+            type: NotificationType.ORDER,
+            relatedEntityId: o.id,
+            actionUrl: `/sales/orders/${o.id}`,
+          } as any)
+          .catch(() => undefined);
+      }
+    }
+  }
+
   @Cron('*/5 * * * *', { name: 'orders-sla' })
   async run(): Promise<void> {
     if (process.env.ORDERS_SLA_ENABLED === 'false') return;
@@ -117,7 +159,9 @@ export class OrderSlaService {
     if (!this.setNx$) return; // sem Redis não há como evitar repetições: não envia
     const now = Date.now();
     const quiet = luandaHour() < 7 || luandaHour() >= 22;
+    await this.remindClaimed(now);
     const candidates = await this.actionable()
+      .andWhere('o.claimed_at IS NULL')
       .andWhere('COALESCE(o.status_changed_at, o.created) < :t', { t: new Date(now - LEVELS[0].after) })
       .select(['o.id', 'o.order_number', 'o.fullName', 'o.created', 'o.statusChangedAt'])
       .getMany();

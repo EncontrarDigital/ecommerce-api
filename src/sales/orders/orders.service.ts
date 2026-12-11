@@ -422,6 +422,59 @@ export class OrdersService {
     await this.emailTeamNewOrder(savedOrder, finalTotal).catch(() => undefined);
   }
 
+  /** Encomendas que precisam de alguém: pendentes, sem pagamento online por fazer e por assumir */
+  async getUnclaimed(): Promise<Pick<Order, 'id' | 'order_number' | 'fullName' | 'created'>[]> {
+    return this.ordersRepository
+      .createQueryBuilder('o')
+      .leftJoin('o.payment', 'p')
+      .where('o.status = :pending', { pending: OrderStatus.Pending })
+      .andWhere(`COALESCE(p."paymentStatus", '') <> 'awaiting_payment'`)
+      .andWhere('o.claimed_at IS NULL')
+      .select(['o.id', 'o.order_number', 'o.fullName', 'o.created'])
+      .orderBy('o.created', 'ASC')
+      .getMany();
+  }
+
+  /** Assumir (ou passar para mim) uma encomenda pendente */
+  async claimOrder(id: number, user: User, takeOver = false): Promise<Order> {
+    const order = await this.getOrder(id);
+    if (order.status !== OrderStatus.Pending) {
+      throw new BadRequestException(['Só se assumem encomendas pendentes.']);
+    }
+    if (order.claimedById && order.claimedById !== user.id && !takeOver) {
+      throw new BadRequestException([`Já foi assumida por ${order.claimedByName || 'outra pessoa'}.`]);
+    }
+    const name = [user.firstName, user.lastName].filter(Boolean).join(' ').trim() || user.email;
+    await this.ordersRepository
+      .createQueryBuilder()
+      .update(Order)
+      .set({ claimedById: user.id, claimedByName: name.slice(0, 120), claimedAt: new Date() } as any)
+      .where('id = :id', { id })
+      .callListeners(false)
+      .execute();
+    const updated = await this.getOrder(id);
+    this.notificationsGateway.broadcastOrderUpdated(updated);
+    return updated;
+  }
+
+  /** Largar a encomenda (volta para a fila e o alarme volta a tocar) */
+  async releaseOrder(id: number, user: User): Promise<Order> {
+    const order = await this.getOrder(id);
+    if (order.claimedById && order.claimedById !== user.id && user.role !== Role.Admin) {
+      throw new BadRequestException(['Só quem assumiu (ou um admin) pode largar a encomenda.']);
+    }
+    await this.ordersRepository
+      .createQueryBuilder()
+      .update(Order)
+      .set({ claimedById: null, claimedByName: null, claimedAt: null } as any)
+      .where('id = :id', { id })
+      .callListeners(false)
+      .execute();
+    const updated = await this.getOrder(id);
+    this.notificationsGateway.broadcastOrderUpdated(updated);
+    return updated;
+  }
+
   /**
    * Email à equipa em cada encomenda nova (chega ao telemóvel mesmo com o admin fechado).
    * Destinatários: ORDERS_ALERT_EMAILS (lista separada por vírgulas) ou todos os admin e manager.
