@@ -310,6 +310,16 @@ export class OrdersService {
     order.source = sourceInfo.source;
     order.source_details = sourceInfo.details;
     
+    // Método desligado no admin (ou WiPay inativa): o website não o pode usar.
+    // As importações (sourceOverride) e a equipa (admin/manager/sales) não são bloqueadas.
+    const createdByStaff = [Role.Admin, Role.Manager, Role.Sales].includes(order.user?.role as Role);
+    if (request && !sourceOverride && !createdByStaff && !this.paymentMethodsService.isAvailableOnWeb(
+      await this.paymentMethodsService.getMethod(orderData.payment.methodId),
+    )) {
+      throw new BadRequestException(
+        'Este método de pagamento está temporariamente indisponível. Escolha outro método.',
+      );
+    }
     order.items = await this.getItems(order, orderData.items);
     order.fullName = orderData.fullName;
     order.contactEmail = orderData.contactEmail;

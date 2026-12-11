@@ -13,4 +13,12 @@ export class PaymentMethod {
 
   @Column({ type: 'double precision' })
   price: number;
+
+  /** Disponível no website (encomendas pelo Nest) */
+  @Column({ name: 'enabled_web', type: 'boolean', default: true })
+  enabledWeb: boolean;
+
+  /** Disponível nas apps (encomendas pelo Core) */
+  @Column({ name: 'enabled_app', type: 'boolean', default: true })
+  enabledApp: boolean;
 }
