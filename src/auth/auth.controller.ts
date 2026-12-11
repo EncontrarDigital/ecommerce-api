@@ -31,13 +31,32 @@ import { SendVerificationCodeDto } from './dto/verificationCode.dto';
 import { OAuth2Client } from 'google-auth-library';
 import { UsersService } from 'src/users/users.service';
 import { ADMIN_IDLE_MS, ADMIN_MAX_AGE_MS } from './admin-session';
+import { Roles } from './decorators/roles.decorator';
+import { LoginThrottleService } from './login-throttle.service';
+import { LoginAuditService } from './login-audit.service';
+import { UnlockLoginDto } from './dto/unlock-login.dto';
 
 @ApiTags('auth')
 @Controller('auth')
 @UseInterceptors(ClassSerializerInterceptor)
 export class AuthController {
-  constructor(private readonly authService: AuthService, 
-      private usersService: UsersService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private usersService: UsersService,
+    private readonly throttle: LoginThrottleService,
+    private readonly audit: LoginAuditService,
+  ) {}
+
+  /** Suporte: desbloqueia o login de um email (e do IP, se indicado) antes dos 15 min */
+  @UseGuards(SessionAuthGuard)
+  @Roles(Role.Admin, Role.Manager)
+  @Post('unlock')
+  async unlock(@Body() body: UnlockLoginDto, @Req() req: Request) {
+    const email = body.email.trim().toLowerCase();
+    const wasLocked = await this.throttle.unlock(email, body.ip);
+    await this.audit.record(req, { email, outcome: 'unlocked', userId: (req as any).user?.id });
+    return { email, wasLocked };
+  }
 
   @Post('register')
   @ApiCreatedResponse({ type: User, description: 'Registered user' })

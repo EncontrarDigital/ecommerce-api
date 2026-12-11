@@ -45,7 +45,7 @@ export class OperationLogInterceptor implements NestInterceptor {
       return next.handle();
     }
     // Logins são registados pelo LocalAuthGuard (com IP, dispositivo e tentativas falhadas)
-    if (controller === 'AuthController' && handler === 'login') {
+    if (controller === 'AuthController' && (handler === 'login' || handler === 'unlock')) {
       return next.handle();
     }
 
