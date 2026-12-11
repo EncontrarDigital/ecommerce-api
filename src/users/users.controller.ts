@@ -45,8 +45,7 @@ export class UsersController {
     return this.usersService.getUser(user.id);
   }
 
-  @Roles(Role.Admin)
-  /** Admin: todos os clientes com contagem de encomendas, total gasto e contactos. */
+  /** Admin e manager: todos os clientes com contagem de encomendas, total gasto e contactos. */
   @Get('customers/overview')
   @Roles(Role.Admin, Role.Manager)
   @ApiOkResponse({ description: 'Customers with order stats' })
