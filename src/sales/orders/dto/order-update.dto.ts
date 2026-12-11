@@ -1,3 +1,4 @@
+import { CancellationReason } from '../models/cancellation-reason.enum';
 import {
   IsEmail,
   IsEnum,
@@ -7,6 +8,7 @@ import {
   IsString,
   ValidateNested,
 } from 'class-validator';
+import { MaxLength } from 'class-validator';
 import { OrderStatus } from '../models/order-status.enum';
 import { OrderItemDto } from './order-item.dto';
 import { Type } from 'class-transformer';
@@ -39,6 +41,16 @@ export class OrderUpdateDto {
   @IsEnum(OrderStatus)
   @IsOptional()
   status?: OrderStatus;
+
+  /** Motivo ao cancelar (o admin obriga) */
+  @IsEnum(CancellationReason)
+  @IsOptional()
+  cancellationReason?: CancellationReason;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(500)
+  cancellationNote?: string;
 
   @IsOptional()
   @ValidateNested()

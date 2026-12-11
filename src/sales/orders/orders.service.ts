@@ -532,6 +532,11 @@ export class OrdersService {
     }
     const { delivery, payment, items, ...toAssign } = orderData;
     Object.assign(order, toAssign);
+    // Motivo só existe em encomendas canceladas
+    if (orderData.status && orderData.status !== OrderStatus.Cancelled) {
+      order.cancellationReason = null;
+      order.cancellationNote = null;
+    }
     const updatedOrder = await this.ordersRepository.save(order, { listeners: !ignoreSubscribers });
     
     // Emit WebSocket event for real-time order list update
