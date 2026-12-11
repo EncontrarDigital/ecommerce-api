@@ -90,6 +90,26 @@ export class OrdersController {
     return this.ordersService.getOrders(filters);
   }
 
+  /** Pendentes por assumir (alarme do admin) */
+  @Roles(Role.Admin, Role.Manager)
+  @Get('/unclaimed')
+  getUnclaimed() {
+    return this.ordersService.getUnclaimed();
+  }
+
+  /** Assumir a encomenda; takeOver=true passa-a de outra pessoa para mim */
+  @Roles(Role.Admin, Role.Manager)
+  @Post('/:id/claim')
+  claim(@Param('id', ParseIntPipe) id: number, @ReqUser() user: User, @Body() body: { takeOver?: boolean }) {
+    return this.ordersService.claimOrder(id, user, !!body?.takeOver);
+  }
+
+  @Roles(Role.Admin, Role.Manager)
+  @Post('/:id/release')
+  release(@Param('id', ParseIntPipe) id: number, @ReqUser() user: User) {
+    return this.ordersService.releaseOrder(id, user);
+  }
+
   @Roles(Role.Admin, Role.Manager, Role.Sales)
   @Get('/by-email')
   @ApiOkResponse({ type: [Order], description: "List of a customer's orders by email" })
