@@ -2,10 +2,15 @@ import { ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/com
 import { AuthGuard } from '@nestjs/passport';
 import { LoginThrottleService } from '../login-throttle.service';
 import { LoginAuditService } from '../login-audit.service';
+import { LoginAlertService } from '../login-alert.service';
 
 @Injectable()
 export class LocalAuthGuard extends AuthGuard('local') {
-  constructor(private readonly throttle: LoginThrottleService, private readonly audit: LoginAuditService) {
+  constructor(
+    private readonly throttle: LoginThrottleService,
+    private readonly audit: LoginAuditService,
+    private readonly alerts: LoginAlertService,
+  ) {
     super();
   }
 
@@ -27,6 +32,8 @@ export class LocalAuthGuard extends AuthGuard('local') {
       if (error instanceof UnauthorizedException) {
         const locked = await this.throttle.recordFailure(email, ip);
         await this.audit.record(request, { email, outcome: locked ? 'locked' : 'failed' });
+        // sem await: o aviso (sino / email) não atrasa a resposta
+        if (locked) void this.alerts.onLocked(email, request.isAdmin ? 'admin' : 'store');
       }
       throw error;
     }

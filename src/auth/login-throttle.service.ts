@@ -24,6 +24,7 @@ export class LoginThrottleService {
   private get$?: (key: string) => Promise<string | null>;
   private pttl$?: (key: string) => Promise<number>;
   private del$?: (key: string) => Promise<number>;
+  private set$?: (...args: any[]) => Promise<string | null>;
 
   constructor(@Optional() @Inject(REDIS_CLIENT) redis?: RedisClient) {
     if (redis) {
@@ -32,6 +33,7 @@ export class LoginThrottleService {
       this.get$ = promisify(redis.get).bind(redis);
       this.pttl$ = promisify(redis.pttl).bind(redis) as any;
       this.del$ = promisify(redis.del).bind(redis) as any;
+      this.set$ = promisify(redis.set).bind(redis) as any;
     }
   }
 
@@ -73,6 +75,35 @@ export class LoginThrottleService {
     const key = this.emailKey(email);
     this.memory.delete(key);
     if (this.del$) await this.del$(key).catch(() => undefined);
+  }
+
+  /** Desbloqueio manual (suporte): limpa as falhas do email e, se indicado, do IP */
+  async unlock(email: string, ip?: string): Promise<boolean> {
+    const keys = [this.emailKey(email), ...(ip ? [this.ipKey(ip)] : [])];
+    const before = await this.read(keys[0]);
+    for (const key of keys) {
+      this.memory.delete(key);
+      if (this.del$) await this.del$(key).catch(() => undefined);
+    }
+    return before.count >= MAX_FAILURES_PER_EMAIL && before.ttlMs > 0;
+  }
+
+  /** true só na primeira vez em 6 h por email: evita repetir o aviso de bloqueio */
+  async firstAlert(email: string): Promise<boolean> {
+    const key = this.emailKey(email).replace('login-fail', 'login-alert');
+    const ttl = 6 * 60 * 60 * 1000;
+    if (this.set$) {
+      try {
+        return (await this.set$(key, '1', 'PX', ttl, 'NX')) === 'OK';
+      } catch {
+        /* memória */
+      }
+    }
+    const now = Date.now();
+    const cur = this.memory.get(key);
+    if (cur && cur.expiresAt > now) return false;
+    this.memory.set(key, { count: 1, expiresAt: now + ttl });
+    return true;
   }
 
   private async bump(key: string): Promise<number> {
