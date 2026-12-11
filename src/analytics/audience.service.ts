@@ -31,7 +31,9 @@ export class AudienceService {
   /** Website de produção (exclui staging, previews e localhost) e apps */
   private channelSql(ch: Channel) {
     const web = `properties.$lib = 'web' AND properties.$host IN ('encontrarshopping.com', 'www.encontrarshopping.com')`;
-    const app = `properties.$lib != 'web'`;
+    // Apps Flutter: o SDK nativo marca posthog-android / posthog-ios (posthog-flutter em versões antigas).
+    // Fica de fora posthog-capture-v1-internal (eventos internos do PostHog, ex.: gravações).
+    const app = `properties.$lib IN ('posthog-flutter', 'posthog-android', 'posthog-ios')`;
     return ch === 'web' ? web : ch === 'app' ? app : `((${web}) OR (${app}))`;
   }
 
@@ -87,7 +89,7 @@ export class AudienceService {
             uniqIf(person_id, ${cur}), uniqIf(person_id, ${prev}),
             countIf(${views} AND ${cur}), countIf(${views} AND ${prev}),
             uniqIf(properties.$session_id, ${cur}), uniqIf(properties.$session_id, ${prev}),
-            uniqIf(person_id, ${cur} AND properties.$lib = 'web'), uniqIf(person_id, ${cur} AND properties.$lib != 'web')
+            uniqIf(person_id, ${cur} AND properties.$lib = 'web'), uniqIf(person_id, ${cur} AND ${this.channelSql('app')})
           FROM events WHERE timestamp >= now() - INTERVAL ${2 * d} DAY AND ${f}`),
         this.query(`
           SELECT cur, avg(dur), avg(bounce) FROM (
@@ -100,7 +102,7 @@ export class AudienceService {
           GROUP BY cur`),
         this.query(`
           SELECT toDate(timestamp) AS day,
-                 uniqIf(person_id, properties.$lib = 'web'), uniqIf(person_id, properties.$lib != 'web')
+                 uniqIf(person_id, properties.$lib = 'web'), uniqIf(person_id, ${this.channelSql('app')})
             FROM events WHERE ${cur} AND ${f}
            GROUP BY day ORDER BY day`),
         this.query(`
@@ -142,7 +144,7 @@ export class AudienceService {
             FROM events WHERE ${cur} AND event = 'product_viewed' AND ${f} AND p != ''
            GROUP BY p ORDER BY n DESC LIMIT 10`),
         this.query(`
-          SELECT uniqIf(person_id, properties.$lib = 'web'), uniqIf(person_id, properties.$lib != 'web')
+          SELECT uniqIf(person_id, properties.$lib = 'web'), uniqIf(person_id, ${this.channelSql('app')})
             FROM events WHERE timestamp >= now() - INTERVAL 30 MINUTE AND ${f}`),
       ]);
 
