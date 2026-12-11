@@ -104,6 +104,10 @@ export class WipayService {
     if (!this.isWipayOrder(order)) {
       throw new ConflictException(['order is not paid online']);
     }
+    // Desligada no admin (ex.: WiPay em baixo): não abrir novos checkouts
+    if (order.payment?.method && order.payment.method.enabledWeb === false) {
+      throw new ServiceUnavailableException(['online payments are temporarily unavailable']);
+    }
     if (order.status !== OrderStatus.Pending) {
       throw new ConflictException([`order is ${order.status}`]);
     }
