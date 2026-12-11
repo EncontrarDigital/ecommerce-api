@@ -419,6 +419,52 @@ export class OrdersService {
     }
     await this.notifySystemAdmin([Role.Admin, Role.Manager], savedOrder);
     await this.notifyShopkeepersOnOrder(savedOrder);
+    await this.emailTeamNewOrder(savedOrder, finalTotal).catch(() => undefined);
+  }
+
+  /**
+   * Email à equipa em cada encomenda nova (chega ao telemóvel mesmo com o admin fechado).
+   * Destinatários: ORDERS_ALERT_EMAILS (lista separada por vírgulas) ou todos os admin e manager.
+   */
+  async emailTeamNewOrder(order: Order, total?: number): Promise<void> {
+    const configured = (process.env.ORDERS_ALERT_EMAILS || '')
+      .split(',')
+      .map((e) => e.trim())
+      .filter(Boolean);
+    let recipients = configured;
+    if (!recipients.length) {
+      const team = [
+        ...((await this.usersService.findUsersByRole(Role.Admin)) || []),
+        ...((await this.usersService.findUsersByRole(Role.Manager)) || []),
+      ];
+      recipients = [...new Set(team.map((u) => u.email).filter(Boolean))];
+    }
+    if (!recipients.length) return;
+
+    const items = order.items || [];
+    const sum = total ?? items.reduce((a, i) => a + Number(i.price) * Number(i.quantity), 0) + Number(order.delivery?.price || 0);
+    const kz = `${Number(sum).toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Kz`;
+    const when = moment(order.created).utcOffset('+01:00').format('DD/MM/YYYY [às] HH:mm');
+    const lines = items
+      .map((i) => `• ${i.quantity} × ${i.product?.name ?? 'produto #' + (i.product?.id ?? '')}`)
+      .join('\n');
+    const adminUrl = (process.env.ADMIN_URL || 'https://admin.encontrarshopping.com').replace(/\/+$/, '');
+    const text =
+      `Nova encomenda ${order.order_number ?? '#' + order.id} (${when})\n\n` +
+      `Cliente: ${order.fullName}\nTelefone: ${order.contactPhone}\n` +
+      `Pagamento: ${order.payment?.method?.name ?? '—'}\nTotal: ${kz}\n\n` +
+      (lines ? `${lines}\n\n` : '') +
+      `Abrir no painel: ${adminUrl}/sales/orders/${order.id}\n`;
+    await Promise.all(
+      recipients.map((to) =>
+        this.mailService.sendMailWithAttachment({
+          to,
+          subject: `Nova encomenda ${order.order_number ?? '#' + order.id} — ${order.fullName}`,
+          text,
+          attachments: [],
+        }),
+      ),
+    );
   }
 
   async notifySystemAdmin(roles: Array<Role>, order: Order) {

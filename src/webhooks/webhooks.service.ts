@@ -60,6 +60,8 @@ export class WebhooksService {
           if (fullOrder) {
             // Broadcast order:created event com dados completos
             this.notificationsGateway.broadcastOrderCreated(fullOrder);
+            // Email à equipa (encomendas das apps chegam por aqui)
+            this.ordersService.emailTeamNewOrder(fullOrder).catch(() => undefined);
             console.log(`📦 Order created event broadcasted with full data for order #${data.orderNumber}`);
           } else {
             console.warn(`⚠️ Could not find order ${data.orderId} to broadcast`);
