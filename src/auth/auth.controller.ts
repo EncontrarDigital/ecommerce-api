@@ -2,6 +2,7 @@ import {
   Body,
   ClassSerializerInterceptor,
   Controller,
+  Get,
   Post,
   UseGuards,
   UseInterceptors,
@@ -29,6 +30,7 @@ import { LoginDto } from './dto/login.dto';
 import { SendVerificationCodeDto } from './dto/verificationCode.dto';
 import { OAuth2Client } from 'google-auth-library';
 import { UsersService } from 'src/users/users.service';
+import { ADMIN_IDLE_MS, ADMIN_MAX_AGE_MS } from './admin-session';
 
 @ApiTags('auth')
 @Controller('auth')
@@ -81,9 +83,28 @@ export class AuthController {
     return new Promise((resolve, reject) => {
       req.login(req.user, (err) => {
         if (err) return reject(err);
+        // Início da sessão: base da duração máxima das sessões do admin
+        (req.session as any).loginAt = Date.now();
         resolve(req.user as User);
       });
     });
+  }
+
+  /** Prazos da sessão atual (o admin usa-os para avisar antes de expirar). Renova a inatividade. */
+  @UseGuards(SessionAuthGuard)
+  @Get('session')
+  session(@Req() req: Request) {
+    const s: any = req.session;
+    const isAdmin = !!(req as any).isAdmin;
+    const loginAt = Number(s?.loginAt || Date.now());
+    return {
+      area: isAdmin ? 'admin' : 'store',
+      idleTimeoutMs: isAdmin ? ADMIN_IDLE_MS : null,
+      maxAgeMs: isAdmin ? ADMIN_MAX_AGE_MS : null,
+      loginAt: new Date(loginAt).toISOString(),
+      expiresAt: isAdmin ? new Date(loginAt + ADMIN_MAX_AGE_MS).toISOString() : null,
+      serverTime: new Date().toISOString(),
+    };
   }
 
   @UseGuards(SessionAuthGuard)

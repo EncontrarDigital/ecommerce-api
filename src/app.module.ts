@@ -16,6 +16,8 @@ import passport from 'passport';
 import createRedisStore from 'connect-redis';
 import { RedisClient } from 'redis';
 import { RedisModule, REDIS_CLIENT } from './redis';
+import { LoginAuditService } from './auth/login-audit.service';
+import { adminSessionLimits, ADMIN_IDLE_MS } from './auth/admin-session';
 import { RolesGuard } from './auth/guards/roles.guard';
 import { LocalFilesModule } from './local-files/local-files.module';
 import { ServiceErrorInterceptor } from './errors/service-error.interceptor';
@@ -150,6 +152,7 @@ export class AppModule {
   constructor(
     private readonly configService: ConfigService,
     @Inject(REDIS_CLIENT) private readonly redisClient: RedisClient,
+    private readonly loginAudit: LoginAuditService,
   ) {}
 
   configure(consumer: MiddlewareConsumer) {
@@ -167,12 +170,14 @@ export class AppModule {
         secret: this.configService.get<string>('session.secret', ''),
         resave: false,
         saveUninitialized: false,
+        // Admin: a sessão expira ao fim de 30 min sem pedidos (cada pedido renova o prazo)
+        rolling: !!isAdmin,
         name: (process.env.SESSION_COOKIE_PREFIX || '') + (isAdmin ? 'admin.sid' : 'store.sid'),
         cookie: {
           httpOnly: true,
           secure: nodeEnv === 'production',
           sameSite: nodeEnv === 'production' ? 'none' : 'lax',
-          maxAge: this.configService.get<number>('session.maxAge'),
+          maxAge: isAdmin ? ADMIN_IDLE_MS : this.configService.get<number>('session.maxAge'),
           path: '/',
           domain: process.env.SESSION_COOKIE_DOMAIN || (nodeEnv === 'production' ? '.encontrarshopping.com' : sessionDomain),
         },
@@ -194,7 +199,7 @@ export class AppModule {
     };
 
     consumer
-      .apply(sessionMiddleware, passport.initialize(), passport.session())
+      .apply(sessionMiddleware, passport.initialize(), passport.session(), adminSessionLimits(this.loginAudit))
       .forRoutes('*');
   }
 }
