@@ -56,6 +56,16 @@ export class FcmService {
         relatedEntityId: notification.relatedEntityId?.toString() || '',
         actionUrl: notification.actionUrl || '',
       },
+      // Entregar já (prioridade alta) e, no computador, ficar no ecrã até ser clicado
+      android: { priority: 'high' as const },
+      webpush: {
+        headers: { Urgency: 'high', TTL: '86400' },
+        notification: {
+          requireInteraction: true,
+          tag: notification.relatedEntityId ? `order-${notification.relatedEntityId}` : undefined,
+          icon: '/favicon.ico',
+        },
+      },
       token,
     };
 
