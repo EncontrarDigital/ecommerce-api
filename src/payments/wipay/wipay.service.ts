@@ -478,6 +478,13 @@ export class WipayService {
       // tentativa sem resposta da WiPay (ex.: referência por pagar no ATM): prazo alargado
       if (now.getTime() < this.paymentDeadline(order, attempts).getTime()) continue;
       if (await this.transitionOrder(id, OrderStatus.Pending, OrderStatus.Cancelled)) {
+        await this.dataSource
+          .createQueryBuilder()
+          .update(Order)
+          .set({ cancellationReason: 'online_not_paid' } as any)
+          .where('id = :id', { id })
+          .callListeners(false)
+          .execute();
         await this.productsService.updateProductsStocks('add', order.items);
         await this.setPaymentStatus(order, OnlinePaymentStatus.Expired);
         cancelled++;
