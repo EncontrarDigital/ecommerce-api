@@ -72,6 +72,18 @@ export class ProductsController {
     return this.productsService.getProductsPaginated(filters, user, onlyVisible, page, limit);
   }
 
+  /** IDs dos produtos que não estão em nenhuma categoria (separador "Sem categoria" do admin) */
+  @Get('/uncategorized-ids')
+  @Roles(Role.Admin, Role.Manager)
+  async getUncategorizedIds(): Promise<number[]> {
+    const rows: { id: number }[] = await this.db.query(
+      `SELECT p.id FROM products p
+        WHERE NOT p.is_deleted
+          AND NOT EXISTS (SELECT 1 FROM categories_products_products c WHERE c."productsId" = p.id)`,
+    );
+    return rows.map((r) => Number(r.id));
+  }
+
   @Get('/:id')
   @ApiNotFoundResponse({ description: 'Product not found' })
   @ApiOkResponse({ type: Product, description: 'Product with given id' })
