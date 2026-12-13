@@ -9,6 +9,7 @@ import { ShopsImporter } from './shops.importer';
 import { ShopItem } from './models/shop-item.entity';
 import { ProductsModule } from '../products/products.module';
 import { User } from 'src/users/models/user.entity';
+import { ShopMarginService } from './margin/shop-margin.service';
 
 @Module({
   imports: [
@@ -16,8 +17,8 @@ import { User } from 'src/users/models/user.entity';
     UsersModule, 
     forwardRef(() => ProductsModule),
   ],
-  providers: [ShopsService, ShopsExporter, ShopsImporter],
+  providers: [ShopsService, ShopsExporter, ShopsImporter, ShopMarginService],
   controllers: [ShopsController],
-  exports: [ShopsService, ShopsExporter, ShopsImporter, TypeOrmModule],
+  exports: [ShopsService, ShopMarginService, ShopsExporter, ShopsImporter, TypeOrmModule],
 })
 export class ShopsModule {}

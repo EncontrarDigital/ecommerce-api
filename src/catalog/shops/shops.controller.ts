@@ -25,11 +25,32 @@ import {
 } from '@nestjs/swagger';
 import { Shop } from './models/shop.entity';
 import { ShopsService } from './shops.service';
+import { ShopMarginService } from './margin/shop-margin.service';
+import { ShopMarginUpdateDto } from './margin/shop-margin-update.dto';
 
 @ApiTags('shops')
 @Controller('shops')
 export class ShopsController {
-  constructor(private readonly shopsService: ShopsService) {}
+  constructor(
+    private readonly shopsService: ShopsService,
+    private readonly shopMargin: ShopMarginService,
+  ) {}
+
+  /** Margem de lucro da loja (só equipa interna) */
+  @Roles(Role.Admin, Role.Manager)
+  @Get(':id/margin')
+  async getMargin(@Param('id', ParseIntPipe) id: number) {
+    return this.shopMargin.info(id);
+  }
+
+  @Roles(Role.Admin, Role.Manager)
+  @Patch(':id/margin')
+  async updateMargin(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: ShopMarginUpdateDto,
+  ) {
+    return this.shopMargin.update(id, body.commissionPct ?? null, !!body.recalculate);
+  }
 
   @Roles(Role.Admin)
   @Post()
