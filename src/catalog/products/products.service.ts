@@ -15,6 +15,8 @@ import { ShopsService } from '../shops/shops.service';
 import { ProductFilterDto } from './dto/product-filter.dto';
 import { Promotion } from '../promotions/models/promotion.entity';
 import { APPROVED, needsApproval, publicProductSql } from './product-approval';
+import { ShopMarginService } from '../shops/margin/shop-margin.service';
+import { FALLBACK_MARGIN_PCT, salePrice } from '../shops/margin/shop-margin';
 
 @Injectable()
 export class ProductsService {
@@ -35,6 +37,8 @@ export class ProductsService {
 
     @InjectRepository(Promotion)
     private readonly promotionsRepository: Repository<Promotion>,
+
+    private readonly shopMargin: ShopMarginService,
   ) { }
 
   async getProducts(
@@ -111,10 +115,10 @@ export class ProductsService {
 
     const products = await queryBuilder.orderBy('product.updated', 'DESC').getMany();
 
-    // ✅ Se price for nulo, define como price + 10%
+    // ✅ Se price for nulo, mostra compra + margem por omissão (o preço real fica gravado ao criar/editar)
     for (const product of products) {
       if (product.price == null) {
-        product.price = Math.round(product.purchasePrice * 1.1);
+        product.price = salePrice(product.purchasePrice, FALLBACK_MARGIN_PCT);
       }
     }
 
@@ -163,7 +167,7 @@ export class ProductsService {
 
     // ✅ Corrige price se estiver ausente
     if (product.price == null) {
-      product.price = Math.round(product.purchasePrice * 1.1);
+      product.price = salePrice(product.purchasePrice, FALLBACK_MARGIN_PCT);
     }
 
     // ✅ Enrich product with active promotion
@@ -177,13 +181,9 @@ export class ProductsService {
   
     product.name = productData.name;
     product.purchasePrice = productData.purchasePrice;
-    product.price = Math.round(productData.purchasePrice * 1.1);
-    const calculatedSalesPrice = Math.round(productData.purchasePrice * 1.1);
-
     if (productData.price !== undefined && productData.price < productData.purchasePrice) {
       throw new BadRequestException('O preço de venda (purchasePrice) não pode ser inferior ao preço base (price).');
     }
-    product.price = calculatedSalesPrice;
     product.description = productData.description;
     product.stock = productData.stock;
     // product.comission = productData.comission;
@@ -207,6 +207,8 @@ export class ProductsService {
     }
   
     product.shop = shop;
+    // preço de venda = compra + margem da loja (ou a global)
+    product.price = await this.shopMargin.priceFor(productData.purchasePrice, shop.id);
   
     return this.productsRepository.save(product);
   }
@@ -239,9 +241,12 @@ export class ProductsService {
       }
     }
 
-        // Se purchasePrice foi atualizado, recalcula o price com 10%
+    // Se purchasePrice foi atualizado, recalcula o price com a margem da loja (ou a global)
     if (productData.purchasePrice !== undefined) {
-      product.price = Math.round(productData.purchasePrice * 1.1);
+      product.price = await this.shopMargin.priceFor(
+        productData.purchasePrice,
+        product.shop?.id ?? product.shopId,
+      );
     }
 
 
@@ -438,7 +443,7 @@ export class ProductsService {
 
     for (const product of products) {
       if (product.price == null) {
-        product.price = Math.round(product.purchasePrice * 1.1);
+        product.price = salePrice(product.purchasePrice, FALLBACK_MARGIN_PCT);
       }
     }
 
