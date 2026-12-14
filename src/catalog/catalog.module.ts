@@ -6,6 +6,7 @@ import { ProductsModule } from './products/products.module';
 import { FaqsModule } from './faqs/faqs.module';
 import { ShopsModule } from './shops/shops.module';
 import { PromotionsModule } from './promotions/promotions.module';
+import { CategorizationModule } from './categorization/categorization.module';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { PromotionsModule } from './promotions/promotions.module';
     FaqsModule,
     ShopsModule,
     PromotionsModule,
+    CategorizationModule,
   ],
   exports: [
     AttributeTypesModule,
