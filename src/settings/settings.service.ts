@@ -20,12 +20,13 @@ export class SettingsService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
-    try {
-      for (const setting of BUILTIN_SETTINGS) {
+    // cada setting à parte: os que já existem dão conflito e não podem impedir a criação dos novos
+    for (const setting of BUILTIN_SETTINGS) {
+      try {
         await this.createSetting(setting);
+      } catch (e) {
+        // já existe
       }
-    } catch (e) {
-      // ignore
     }
   }
 
