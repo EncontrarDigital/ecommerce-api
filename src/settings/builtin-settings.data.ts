@@ -48,9 +48,10 @@ export const BUILTIN_SETTINGS: SettingCreateDto[] = [
   },
   {
     builtin: true,
-    name: 'Products default comission %',
-    description: 'Allow to set a default product comission value',
+    name: 'Natal: último dia para encomendas (dia de dezembro)',
+    description:
+      'Website, época de Natal: dia de dezembro até ao qual uma encomenda chega antes do Natal (mostrado na contagem decrescente da home)',
     type: SettingType.Number,
-    defaultValue: '10',
+    defaultValue: '22',
   },
 ];
