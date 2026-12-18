@@ -12,6 +12,10 @@ import { ProductsService } from '../../catalog/products/products.service';
 import { OrderItem } from './models/order-item.entity';
 import { OrderStatus } from './models/order-status.enum';
 
+// Compara os itens sem depender da ordem em que a BD os devolve
+const itemIds = (items: OrderItem[] = []) =>
+  items.map((i) => i.id).sort((a, b) => a - b).join(',');
+
 @EventSubscriber()
 export class OrdersSubscriber implements EntitySubscriberInterface<Order> {
   constructor(
@@ -27,7 +31,7 @@ export class OrdersSubscriber implements EntitySubscriberInterface<Order> {
 
   @BeforeInsert()
   async beforeInsert(event: InsertEvent<Order>) {
-    if (!(await this.productsService.checkProductsStocks(event.entity.items))) {
+    if (!(await this.productsService.checkProductsStocks(event.entity.items, true))) {
       event.entity.status = OrderStatus.Failed;
       return;
     }
@@ -43,8 +47,7 @@ export class OrdersSubscriber implements EntitySubscriberInterface<Order> {
       return;
     }
     if (
-      event.databaseEntity.items.map((i) => i.id).join(',') !==
-      event.entity.items.map((i: OrderItem) => i.id).join(',')
+      itemIds(event.databaseEntity.items) !== itemIds(event.entity.items)
     ) {
       if (
         !(await this.productsService.checkProductsStocks(event.entity.items))

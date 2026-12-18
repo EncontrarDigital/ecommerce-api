@@ -282,7 +282,7 @@ export class ProductsService {
     return true;
   }
 
-  async checkProductsStocks(items: OrderItem[]) {
+  async checkProductsStocks(items: OrderItem[], checkMinimum = false) {
     const products = await this.productsRepository.find({
       where: { id: In(items.map((i) => i.product.id)) },
     });
@@ -293,8 +293,8 @@ export class ProductsService {
         if (p.stock < item.quantity) {
           return false;
         }
-        // Valida quantidade mínima de pedido
-        if (item.quantity < (p.minimumOrderQuantity || 1)) {
+        // Valida quantidade mínima só em encomendas novas (cancelar/reabrir não pode falhar)
+        if (checkMinimum && item.quantity < (p.minimumOrderQuantity || 1)) {
           throw new BadRequestException(
             `O produto "${p.name}" requer quantidade mínima de ${p.minimumOrderQuantity || 1} ${p.unit || 'unidade(s)'}.`,
           );
