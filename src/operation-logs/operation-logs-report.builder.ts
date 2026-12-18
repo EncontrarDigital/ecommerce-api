@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { describeLog } from './log-describe';
 
 /** Angola não tem hora de verão: UTC+1 todo o ano */
 export const LUANDA_OFFSET_MS = 60 * 60 * 1000;
@@ -170,7 +171,9 @@ export function userName(
   fallbackId?: number,
 ): string {
   if (!user) return fallbackId ? `Utilizador #${fallbackId}` : 'Desconhecido';
-  const name = `${user.firstName || ''} ${user.lastName || ''}`.trim();
+  const name = `${user.firstName || ''} ${user.lastName || ''}`
+    .replace(/\s+/g, ' ')
+    .trim();
   return name || user.email || `Utilizador #${user.id}`;
 }
 
@@ -195,47 +198,37 @@ function luandaTime(ts: Date | string): string {
   ).padStart(2, '0')}`;
 }
 
+/** Só conta como cliente quem tem papel de cliente; contas já apagadas ficam na equipa */
 function isStaff(user?: ReportUser | null): boolean {
-  return !!user && user.role !== 'customer';
+  return user?.role !== 'customer';
 }
 
-function describe(log: ReportLog): string {
-  const action = ACTION_LABELS[log.action] || log.action;
-  const ref = log.entityId ? ` #${log.entityId}` : '';
-  let text = `${action} ${areaLabel(log.entity).toLowerCase()}${ref}`;
-  const body = log.details?.body;
-  if (body && typeof body === 'object') {
-    const extras: string[] = [];
-    if (body.name && typeof body.name === 'string')
-      extras.push(`"${body.name.slice(0, 60)}"`);
-    if (
-      areaKey(log.entity) === 'products' &&
-      body.price !== undefined &&
-      body.price !== null
-    )
-      extras.push(`preço ${body.price} Kz`);
-    if (areaKey(log.entity) === 'users' && body.role)
-      extras.push(`papel: ${ROLE_LABELS[body.role] || body.role}`);
-    if (body.status && typeof body.status === 'string')
-      extras.push(`estado: ${body.status}`);
-    if (extras.length) text += ` (${extras.join(', ')})`;
-  }
-  return text;
+function describe(log: ReportLog): {
+  text: string;
+  system: boolean;
+  priceChanged: boolean;
+} {
+  const d = describeLog({
+    action: log.action,
+    entity: log.entity,
+    entityId: log.entityId ?? undefined,
+    details: log.details,
+    description: log.description,
+  });
+  return {
+    text: d.text,
+    system: d.system,
+    priceChanged: d.changes.some(
+      (c) => c.label === 'preço' || c.label === 'preço de compra',
+    ),
+  };
 }
 
-function isSensitive(log: ReportLog): boolean {
+function isSensitive(log: ReportLog, priceChanged: boolean): boolean {
   if (log.action === 'delete') return true;
   const area = areaKey(log.entity);
   if (SENSITIVE_AREAS.has(area)) return true;
-  const body = log.details?.body;
-  if (
-    area === 'products' &&
-    log.action === 'update' &&
-    body &&
-    body.price !== undefined
-  )
-    return true;
-  return false;
+  return area === 'products' && log.action === 'update' && priceChanged;
 }
 
 function topAreas(counts: Map<string, number>, n = 3): string {
@@ -300,7 +293,10 @@ export function buildReport(
     if (area === 'auth') {
       if (
         log.action === 'log in' &&
-        log.details?.area === 'admin' &&
+        // registos antigos não têm "area": conta se a pessoa é da equipa
+        (log.details?.area
+          ? log.details.area === 'admin'
+          : isStaff(user) && !!user) &&
         log.userId
       ) {
         const entry = adminLogins.get(log.userId) || {
@@ -330,6 +326,9 @@ export function buildReport(
       continue;
     }
     if (!ACTION_LABELS[log.action]) continue;
+    const described = describe(log);
+    // ações automáticas (notificações do browser, chat): não contam como trabalho
+    if (described.system) continue;
 
     if (!isStaff(user)) {
       customers++;
@@ -366,9 +365,9 @@ export function buildReport(
     const row = {
       time: luandaTime(ts),
       who: userName(user, log.userId),
-      what: describe(log),
+      what: described.text,
     };
-    if (isSensitive(log)) sensitive.push(row);
+    if (isSensitive(log, described.priceChanged)) sensitive.push(row);
     detail.push(row);
   }
 
@@ -587,6 +586,13 @@ ${h2('Atividade de clientes')}${htmlTable(
 </body></html>`;
 }
 
+/** A letra do PDF (Helvetica, WinAnsi) não tem setas: troca-as antes de desenhar */
+function pdfText(v: unknown): string {
+  return String(v ?? '')
+    .replace(/→/g, '>')
+    .replace(/[^\x00-\xFF€–—‘’“”•…«»]/g, '?');
+}
+
 export function renderPdf(data: ReportData, logoPng?: Buffer): Buffer {
   const doc = new jsPDF({ compress: true });
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -620,7 +626,10 @@ export function renderPdf(data: ReportData, logoPng?: Buffer): Buffer {
   doc.setFontSize(10);
   doc.setTextColor(31, 41, 55);
   for (const line of highlights(data)) {
-    const wrapped = doc.splitTextToSize(`• ${line}`, pageWidth - margin * 2);
+    const wrapped = doc.splitTextToSize(
+      pdfText(`• ${line}`),
+      pageWidth - margin * 2,
+    );
     doc.text(wrapped, margin, y);
     y += 5 * wrapped.length;
   }
@@ -638,7 +647,7 @@ export function renderPdf(data: ReportData, logoPng?: Buffer): Buffer {
     autoTable(doc, {
       head: [head],
       body: body.length
-        ? body.map((r) => r.map(String))
+        ? body.map((r) => r.map(pdfText))
         : [[empty, ...head.slice(1).map(() => '')]],
       startY: startY + 2,
       theme: 'striped',

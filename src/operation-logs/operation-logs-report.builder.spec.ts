@@ -97,6 +97,22 @@ const logs: ReportLog[] = [
     timestamp: at('14:01'),
   },
   {
+    id: 10,
+    userId: 77,
+    action: 'delete',
+    entity: 'Users',
+    entityId: '12',
+    timestamp: at('15:00'),
+  },
+  {
+    id: 11,
+    userId: 2,
+    action: 'log in',
+    entity: 'auth',
+    details: { ip: '10.0.0.2' },
+    timestamp: at('09:00'),
+  },
+  {
     id: 9,
     userId: 1,
     action: 'log in',
@@ -118,17 +134,18 @@ describe('relatório de operações', () => {
 
   it('separa equipa, clientes e segurança', () => {
     expect(data.totals).toEqual({
-      team: 4,
-      teamPeople: 2,
+      team: 5,
+      teamPeople: 3,
       customers: 2,
       customerPeople: 1,
-      deletes: 1,
-      sensitive: 3,
+      deletes: 2,
+      sensitive: 4,
       failedLogins: 2,
     });
     expect(data.people.map((p) => [p.name, p.total, p.first, p.last])).toEqual([
       ['Ana Silva', 2, '09:15', '10:00'],
       ['Rui', 2, '11:30', '12:00'],
+      ['Utilizador #77', 1, '15:00', '15:00'],
     ]);
     expect(data.customerAreas).toEqual([
       { area: 'Carrinho', total: 1 },
@@ -145,17 +162,19 @@ describe('relatório de operações', () => {
     ]);
     expect(data.security.adminLogins).toEqual([
       { name: 'Ana Silva', count: 1, ips: '10.0.0.1' },
+      { name: 'Rui', count: 1, ips: '10.0.0.2' },
     ]);
   });
 
   it('assinala preços, apagados e utilizadores', () => {
     expect(data.sensitive.map((r) => r.what)).toEqual([
-      'Alterou produtos #10 (preço 1500 Kz)',
-      'Apagou categorias #5',
-      'Alterou utilizadores #9 (papel: Administrador)',
+      'Alterou o produto #10: preço → 1500 Kz',
+      'Apagou a categoria #5',
+      'Alterou o utilizador #9: perfil Admin',
+      'Apagou o utilizador #12',
     ]);
     expect(highlights(data)[0]).toBe(
-      'A equipa fez 4 alterações (2 pessoas). +2 face ao dia anterior (2).',
+      'A equipa fez 5 alterações (3 pessoas). +3 face ao dia anterior (2).',
     );
   });
 
