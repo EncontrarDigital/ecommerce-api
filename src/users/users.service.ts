@@ -42,10 +42,24 @@ export class UsersService {
       where: { email: ILike(email) },
     });
   }
+  /** A tabela users tem is_deleted (criada pelo core); em BDs antigas pode não existir */
+  private hasIsDeleted?: Promise<boolean>;
+
+  private async usersHaveIsDeleted(): Promise<boolean> {
+    if (!this.hasIsDeleted) {
+      this.hasIsDeleted = this.usersRepository
+        .query(`SELECT 1 FROM information_schema.columns WHERE table_name = 'users' AND column_name = 'is_deleted' LIMIT 1`)
+        .then((r: any[]) => r.length > 0)
+        .catch(() => false);
+    }
+    return this.hasIsDeleted;
+  }
+
+  /** Utilizadores ativos com este papel: contas apagadas no core (is_deleted) ficam de fora */
   async findUsersByRole(role: Role): Promise<Array<User> | null> {
-    return await this.usersRepository.find({
-      where: { role },
-    });
+    const qb = this.usersRepository.createQueryBuilder('u').where('u.role = :role', { role });
+    if (await this.usersHaveIsDeleted()) qb.andWhere('COALESCE(u.is_deleted, false) = false');
+    return qb.getMany();
   }
 
   async findUserByRole(role: Role): Promise<User | null> {
