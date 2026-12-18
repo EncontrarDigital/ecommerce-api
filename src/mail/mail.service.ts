@@ -93,19 +93,21 @@ export class MailService {
     }
   }
 
-  async sendMailWithAttachment({ to, subject, text, attachments }: { to: string, subject: string, text: string, attachments: any[] }) {
+  async sendMailWithAttachment({ to, subject, text, html, attachments }: { to: string; subject: string; text: string; html?: string; attachments: any[] }): Promise<boolean> {
     const mailOptions = {
       from: this.configService.get<string>('email.user'),
       to,
       subject,
       text,
+      ...(html ? { html } : {}),
       attachments,
     };
     try {
       await this.emailTransport().sendMail(mailOptions);
-      return { message: 'Email with attachment sent.' };
+      return true;
     } catch (err) {
       console.error('Erro ao enviar e-mail com anexo:', err);
+      return false;
     }
   }
 }

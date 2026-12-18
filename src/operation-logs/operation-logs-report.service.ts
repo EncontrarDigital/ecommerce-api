@@ -1,159 +1,239 @@
 import { Injectable, Logger, Inject } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { Cron } from '@nestjs/schedule';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
+import * as fs from 'fs';
+import * as path from 'path';
+import { RedisClient } from 'redis';
+import { promisify } from 'util';
 import { OperationLogsService } from './operation-logs.service';
 import { UsersService } from '../users/users.service';
 import { MailService } from '../mail/mail.service';
-import { jsPDF } from 'jspdf';
-import { Role } from '../users/models/role.enum';
-import * as fs from 'fs';
-import * as path from 'path';
-import autoTable from 'jspdf-autotable';
-import { RedisClient } from 'redis';
 import { REDIS_CLIENT } from '../redis/redis.constants';
-import { promisify } from 'util';
+import {
+  buildReport,
+  lastFriday21,
+  luandaDay,
+  luandaWeek,
+  renderHtml,
+  reportTitle,
+  renderPdf,
+  ReportData,
+  ReportPeriod,
+} from './operation-logs-report.builder';
 
-const LOCK_KEY = 'operation-logs-report-lock';
-const LOCK_TTL_SECONDS = 120;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export interface ReportRecipient {
+  id: number;
+  email: string;
+}
 
 @Injectable()
 export class OperationLogsReportService {
   private readonly logger = new Logger(OperationLogsReportService.name);
-  private readonly redisSet: (key: string, value: string, mode: string, duration: number, flag: string) => Promise<string | null>;
+  private readonly redisSet: (
+    key: string,
+    value: string,
+    mode: string,
+    duration: number,
+    flag: string,
+  ) => Promise<string | null>;
   private readonly redisDel: (key: string) => Promise<number>;
+  private logo?: Buffer;
 
   constructor(
     private readonly operationLogsService: OperationLogsService,
     private readonly usersService: UsersService,
     private readonly mailService: MailService,
+    @InjectDataSource() private readonly db: DataSource,
     @Inject(REDIS_CLIENT) private readonly redisClient: RedisClient,
   ) {
-    this.redisSet = promisify(this.redisClient.set).bind(this.redisClient) as any;
-    this.redisDel = promisify(this.redisClient.del).bind(this.redisClient) as any;
+    this.redisSet = promisify(this.redisClient.set).bind(
+      this.redisClient,
+    ) as any;
+    this.redisDel = promisify(this.redisClient.del).bind(
+      this.redisClient,
+    ) as any;
   }
 
-  @Cron('0 21 * * *') // Every day at 9 p.m.
-  async sendWeeklyReport() {
-    // Attempt to acquire a distributed lock so only one replica runs this job
-    let lockAcquired = false;
-    try {
-      const result = await this.redisSet(LOCK_KEY, '1', 'EX', LOCK_TTL_SECONDS, 'NX');
-      lockAcquired = result === 'OK';
-    } catch (err) {
-      this.logger.error(`Failed to acquire Redis lock: ${err.message}`, err.stack);
-      // Proceed without lock to avoid silently skipping the report on Redis failure
-      lockAcquired = true;
-    }
+  /** Alertas: todos os dias às 07:00 de Luanda, com o dia anterior (vai sempre, mesmo sem dados) */
+  @Cron('0 7 * * *', { timeZone: 'Africa/Luanda' })
+  async sendDailyReport(): Promise<void> {
+    await this.sendOnce(luandaDay(new Date(Date.now() - DAY_MS)));
+  }
 
-    if (!lockAcquired) {
-      this.logger.log('Skipping weekly operation logs report — lock already held by another replica.');
+  /** Resumo semanal: sexta-feira às 21:00 de Luanda, da sexta anterior até agora */
+  @Cron('0 21 * * 5', { timeZone: 'Africa/Luanda' })
+  async sendWeeklyReport(): Promise<void> {
+    await this.sendOnce(
+      luandaWeek(lastFriday21(new Date(Date.now() + 60 * 1000))),
+    );
+  }
+
+  /** Um envio por período, mesmo com várias réplicas ou reinícios */
+  private async sendOnce(period: ReportPeriod): Promise<void> {
+    const lockKey = `operation-logs-report:${period.kind}:${period.label}`;
+    let acquired = false;
+    try {
+      acquired =
+        (await this.redisSet(lockKey, '1', 'EX', (8 * DAY_MS) / 1000, 'NX')) ===
+        'OK';
+    } catch (err) {
+      this.logger.error(
+        `Redis indisponível, envio sem trinco: ${(err as Error).message}`,
+      );
+      acquired = true;
+    }
+    if (!acquired) {
+      this.logger.log(
+        `Relatório ${period.kind} ${period.label} já enviado ou em envio noutra réplica.`,
+      );
       return;
     }
-
-    this.logger.log('Lock acquired. Generating weekly operation logs report...');
     try {
-      // 1. Fetch admin users
-      const admins = await this.usersService.findUsersByRole(Role.Admin);
-      if (!admins || admins.length === 0) {
-        this.logger.warn('No admin users found. Skipping report.');
-        return;
-      }
-      // 2. Fetch today's logs
-      const logs = await this.operationLogsService.getLogsFromToday();
-      // 3. Generate PDF
-      const pdfBuffer = await this.generatePdf(logs);
-      // 4. Send email to each admin
-      for (const admin of admins) {
-        await this.mailService.sendMailWithAttachment({
-          to: admin.email,
-          subject: 'Weekly Operation Logs Report',
-          text: 'Attached is the operation logs report for last week.',
-          attachments: [
-            {
-              filename: 'operation-logs-report.pdf',
-              content: pdfBuffer,
-              contentType: 'application/pdf',
-            },
-          ],
-        });
-      }
-      this.logger.log('Weekly operation logs report sent to all admins.');
-    } finally {
-      try {
-        await this.redisDel(LOCK_KEY);
-        this.logger.log('Released operation logs report lock.');
-      } catch (err) {
-        this.logger.error(`Failed to release Redis lock: ${err.message}`, err.stack);
-      }
+      const sent = await this.send(period);
+      this.logger.log(
+        `Relatório ${period.kind} ${period.label} enviado a ${sent} administradores.`,
+      );
+    } catch (err) {
+      this.logger.error(
+        `Relatório de operações falhou: ${(err as Error).message}`,
+        (err as Error).stack,
+      );
+      await this.redisDel(lockKey).catch(() => 0);
     }
   }
 
-  async generatePdf(logs: any[]): Promise<Buffer> {
-    const doc = new jsPDF();
-    const pageWidth = doc.internal.pageSize.getWidth();
-    let y = 10;
-
-    // Add logo
-    try {
-      const logoPath = path.join(process.cwd(), 'public', 'logo.png');
-      const logoData = fs.readFileSync(logoPath);
-      const logoBase64 = logoData.toString('base64');
-      doc.addImage('data:image/png;base64,' + logoBase64, 'PNG', 10, y, 30, 20);
-    } catch (e) {
-      doc.setFontSize(10);
-      doc.text('LOGO', 10, y + 10);
+  /**
+   * Período pedido na pré-visualização ou no envio manual (datas de Luanda, AAAA-MM-DD).
+   * Diário: o dia (por omissão ontem). Semanal: a semana que acaba na sexta às 21:00 dessa data.
+   */
+  period(kind: 'day' | 'week' = 'day', date?: string): ReportPeriod {
+    if (kind === 'week') {
+      const ref = date ? new Date(`${date}T23:59:00+01:00`) : new Date();
+      return luandaWeek(lastFriday21(ref));
     }
-    y += 28;
-    doc.setFontSize(16);
-    doc.setTextColor(33, 94, 191);
-    doc.text('Daily Operation Logs Report', pageWidth / 2, y, { align: 'center' });
-    y += 8;
-    // Reporting period (today)
-    const now = new Date();
-    const todayStr = now.toLocaleDateString();
-    doc.setFontSize(11);
-    doc.setTextColor(0);
-    doc.text(`Period: ${todayStr}`, 10, y);
-    y += 6;
-    doc.text(`Total logs: ${logs.length}`, 10, y);
-    y += 4;
-    // Fetch user names for all logs
-    const userIds = Array.from(new Set(logs.map(l => l.userId).filter(Boolean)));
-    const users = await this.usersService.findUsersByIds(userIds);
-    const userMap = new Map(users.map(u => [u.id, (u.firstName || '') + ' ' + (u.lastName || '') || u.email || 'Unknown']));
-    // Table columns
-    const columns = [
-      { header: 'User', dataKey: 'user' },
-      { header: 'Action', dataKey: 'action' },
-      { header: 'Description', dataKey: 'description' },
-      { header: 'Entity', dataKey: 'entity' },
-      { header: 'Timestamp', dataKey: 'timestamp' },
-    ];
-    // Table rows
-    const rows = logs.map(log => ({
-      user: userMap.get(log.userId) || 'Unknown',
-      action: log.action,
-      description: log.description || '',
-      entity: log.entity,
-      timestamp: new Date(log.timestamp).toLocaleString(),
-    }));
-    // Add table
-    autoTable(doc, {
-      head: [columns.map(col => col.header)],
-      body: rows.map(row => columns.map(col => row[col.dataKey])),
-      startY: y + 6,
-      theme: 'grid',
-      headStyles: { fillColor: [33, 94, 191], textColor: 255, fontStyle: 'bold' },
-      styles: { fontSize: 10, halign: 'center' },
-      margin: { left: 10, right: 10 },
-      didDrawPage: (data) => {
-        // Footer with page number and generation date
-        const pageCount = doc.getNumberOfPages();
-        const str = 'Page ' + data.pageNumber + ' of ' + pageCount;
-        doc.setFontSize(9);
-        doc.text(str, pageWidth - 30, doc.internal.pageSize.getHeight() - 8);
-        doc.text('Generated: ' + now.toLocaleString(), 10, doc.internal.pageSize.getHeight() - 8);
+    return luandaDay(
+      date ? new Date(`${date}T12:00:00+01:00`) : new Date(Date.now() - DAY_MS),
+    );
+  }
+
+  /** Gera o relatório sem enviar */
+  async build(
+    period: ReportPeriod,
+  ): Promise<{ data: ReportData; html: string; pdf: Buffer }> {
+    const data = await this.collect(period);
+    return {
+      data,
+      html: renderHtml(data),
+      pdf: renderPdf(data, this.loadLogo()),
+    };
+  }
+
+  /** Envia o relatório; devolve o número de emails enviados */
+  async send(period: ReportPeriod): Promise<number> {
+    const recipients = await this.activeAdmins();
+    if (!recipients.length) {
+      this.logger.warn(
+        'Sem administradores ativos com email: relatório não enviado.',
+      );
+      return 0;
+    }
+    const data = await this.collect(period);
+    const html = renderHtml(data);
+    const subject = `Encontrar · ${reportTitle(data)} · ${period.label}`;
+    const day = (d: Date) =>
+      new Date(d.getTime() + 60 * 60 * 1000).toISOString().slice(0, 10);
+    const filename =
+      period.kind === 'week'
+        ? `relatorio-semanal-${day(period.start)}-a-${day(
+            new Date(period.end.getTime() - 1),
+          )}.pdf`
+        : `relatorio-diario-${day(period.start)}.pdf`;
+    // o PDF segue sempre, também no diário
+    const attachments = [
+      {
+        filename,
+        content: renderPdf(data, this.loadLogo()),
+        contentType: 'application/pdf',
       },
-    });
-    return Buffer.from(doc.output('arraybuffer'));
+    ];
+    let sent = 0;
+    for (const r of recipients) {
+      const ok = await this.mailService.sendMailWithAttachment({
+        to: r.email,
+        subject,
+        text: `${reportTitle(
+          data,
+        )} (${period.label}). O relatório completo segue em anexo (PDF).`,
+        html,
+        attachments,
+      });
+      if (ok) sent++;
+    }
+    return sent;
   }
-} 
+
+  /**
+   * Administradores ativos: papel admin e conta não apagada no core (users.is_deleted).
+   * Quem é desativado no admin passa ao papel "disabled" e também sai da lista.
+   */
+  async activeAdmins(): Promise<ReportRecipient[]> {
+    const hasIsDeleted = await this.db
+      .query(
+        `SELECT 1 FROM information_schema.columns WHERE table_name = 'users' AND column_name = 'is_deleted' LIMIT 1`,
+      )
+      .then((r: any[]) => r.length > 0)
+      .catch(() => false);
+    const rows: Array<{ id: number; email: string }> = await this.db.query(
+      `SELECT id, email FROM users
+        WHERE role = 'admin' AND email IS NOT NULL AND email <> ''
+        ${hasIsDeleted ? 'AND COALESCE(is_deleted, false) = false' : ''}
+        ORDER BY id`,
+    );
+    const seen = new Set<string>();
+    const out: ReportRecipient[] = [];
+    for (const r of rows) {
+      const email = String(r.email).trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || seen.has(email))
+        continue;
+      seen.add(email);
+      out.push({ id: r.id, email });
+    }
+    return out;
+  }
+
+  private async collect(period: ReportPeriod): Promise<ReportData> {
+    const length = period.end.getTime() - period.start.getTime();
+    const previousStart = new Date(period.start.getTime() - length);
+    const [logs, previousLogs] = await Promise.all([
+      this.operationLogsService.getLogsBetween(period.start, period.end),
+      this.operationLogsService.getLogsBetween(previousStart, period.start),
+    ]);
+    const ids = Array.from(
+      new Set([...logs, ...previousLogs].map((l) => l.userId).filter(Boolean)),
+    );
+    const users = await this.usersService.findUsersByIds(ids);
+    const previous = buildReport(
+      previousLogs,
+      users,
+      { start: previousStart, end: period.start, label: '', kind: period.kind },
+      null,
+    );
+    return buildReport(logs, users, period, previous.totals.team);
+  }
+
+  private loadLogo(): Buffer | undefined {
+    if (this.logo) return this.logo;
+    try {
+      // versão pequena: o logo.png original (1664 px) fazia PDFs de 10 MB
+      this.logo = fs.readFileSync(
+        path.join(process.cwd(), 'public', 'logo-report.png'),
+      );
+    } catch {
+      this.logo = undefined;
+    }
+    return this.logo;
+  }
+}
