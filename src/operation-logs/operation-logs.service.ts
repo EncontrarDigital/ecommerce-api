@@ -77,6 +77,15 @@ export class OperationLogsService {
     });
   }
 
+  /** Registos de [start, end), por ordem cronológica (filtro feito na BD) */
+  async getLogsBetween(start: Date, end: Date): Promise<OperationLog[]> {
+    return this.operationLogsRepository
+      .createQueryBuilder('log')
+      .where('log.timestamp >= :start AND log.timestamp < :end', { start, end })
+      .orderBy('log.timestamp', 'ASC')
+      .getMany();
+  }
+
   async getLogsFromToday(): Promise<OperationLog[]> {
     const today = new Date();
     const start = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 0, 0, 0, 0);
