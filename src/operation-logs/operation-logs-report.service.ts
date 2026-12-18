@@ -141,27 +141,24 @@ export class OperationLogsReportService {
       return 0;
     }
     const data = await this.collect(period);
-    const week = period.kind === 'week';
     const html = renderHtml(data);
-    const t = data.totals;
-    const alerts = t.deletes + t.sensitive + t.failedLogins;
-    const subject = week
-      ? `Encontrar · Resumo semanal ${period.label}`
-      : `Encontrar · Alertas de ${period.label} · ${
-          alerts ? `${alerts} a verificar` : 'sem alertas'
-        }`;
-    // o PDF só vai no resumo semanal
-    const attachments = week
-      ? [
-          {
-            filename: `operacoes-semana-${period.end
-              .toISOString()
-              .slice(0, 10)}.pdf`,
-            content: renderPdf(data, this.loadLogo()),
-            contentType: 'application/pdf',
-          },
-        ]
-      : [];
+    const subject = `Encontrar · ${reportTitle(data)} · ${period.label}`;
+    const day = (d: Date) =>
+      new Date(d.getTime() + 60 * 60 * 1000).toISOString().slice(0, 10);
+    const filename =
+      period.kind === 'week'
+        ? `relatorio-semanal-${day(period.start)}-a-${day(
+            new Date(period.end.getTime() - 1),
+          )}.pdf`
+        : `relatorio-diario-${day(period.start)}.pdf`;
+    // o PDF segue sempre, também no diário
+    const attachments = [
+      {
+        filename,
+        content: renderPdf(data, this.loadLogo()),
+        contentType: 'application/pdf',
+      },
+    ];
     let sent = 0;
     for (const r of recipients) {
       const ok = await this.mailService.sendMailWithAttachment({
@@ -169,7 +166,7 @@ export class OperationLogsReportService {
         subject,
         text: `${reportTitle(
           data,
-        )}. Abra este email num programa que mostre HTML.`,
+        )} (${period.label}). O relatório completo segue em anexo (PDF).`,
         html,
         attachments,
       });

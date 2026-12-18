@@ -72,7 +72,12 @@ export interface ReportData {
   customerAreas: Array<{ area: string; total: number }>;
   sensitive: Row[];
   security: {
-    adminLogins: Array<{ name: string; count: number; ips: string }>;
+    adminLogins: Array<{
+      name: string;
+      role: string;
+      count: number;
+      ips: string;
+    }>;
     failures: Array<{
       email: string;
       outcome: string;
@@ -83,6 +88,15 @@ export interface ReportData {
   };
   detail: Row[];
   detailTruncated: number;
+  /** semanal: alterações e logins falhados por dia */
+  days: Array<{ label: string; team: number; failed: number }>;
+  /** logins falhados por email (mais simples de ler que por motivo) */
+  failedAccess: Array<{
+    email: string;
+    attempts: number;
+    locked: boolean;
+    last: string;
+  }>;
 }
 
 const AREA_LABELS: Record<string, string> = {
@@ -351,6 +365,38 @@ export function buildReport(
   let team = 0;
   let customers = 0;
   let deletes = 0;
+  const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+  const dayKey = (d: Date) => {
+    const l = new Date(d.getTime() + LUANDA_OFFSET_MS);
+    return `${WEEKDAYS[l.getUTCDay()]} ${ddmm(l)}`;
+  };
+  const days = new Map<string, { team: number; failed: number }>();
+  if (period.kind === 'week') {
+    // todos os dias da semana aparecem, mesmo sem atividade
+    for (
+      let t = period.start.getTime();
+      t < period.end.getTime();
+      t += 24 * 60 * 60 * 1000
+    ) {
+      days.set(dayKey(new Date(t)), { team: 0, failed: 0 });
+    }
+    days.set(
+      dayKey(new Date(period.end.getTime() - 1)),
+      days.get(dayKey(new Date(period.end.getTime() - 1))) || {
+        team: 0,
+        failed: 0,
+      },
+    );
+  }
+  const bump = (d: Date, k: 'team' | 'failed') => {
+    const e = days.get(dayKey(d)) || { team: 0, failed: 0 };
+    e[k]++;
+    days.set(dayKey(d), e);
+  };
+  const access = new Map<
+    string,
+    { attempts: number; locked: boolean; last: Date }
+  >();
 
   for (const log of sorted) {
     const user = byId.get(log.userId);
@@ -389,6 +435,16 @@ export function buildReport(
         entry.last = ts;
         if (log.details?.ip) entry.ips.add(String(log.details.ip));
         failures.set(key, entry);
+        const acc = access.get(email) || {
+          attempts: 0,
+          locked: false,
+          last: ts,
+        };
+        if (log.action === 'login locked') acc.locked = true;
+        else acc.attempts++;
+        acc.last = ts;
+        access.set(email, acc);
+        bump(ts, 'failed');
       }
       continue;
     }
@@ -405,6 +461,7 @@ export function buildReport(
     }
 
     team++;
+    bump(ts, 'team');
     if (log.action === 'delete') deletes++;
     const p = people.get(log.userId) || {
       total: 0,
@@ -478,6 +535,7 @@ export function buildReport(
       adminLogins: [...adminLogins.entries()]
         .map(([id, e]) => ({
           name: userName(byId.get(id), id),
+          role: ROLE_LABELS[byId.get(id)?.role || ''] || '—',
           count: e.count,
           ips: [...e.ips].slice(0, 4).join(', '),
         }))
@@ -495,60 +553,136 @@ export function buildReport(
     },
     detail: collapseRows(detail).slice(0, DETAIL_LIMIT),
     detailTruncated: Math.max(0, collapseRows(detail).length - DETAIL_LIMIT),
+    days: [...days.entries()].map(([label, v]) => ({ label, ...v })),
+    failedAccess: [...access.entries()]
+      .map(([email, a]) => ({
+        email,
+        attempts: a.attempts,
+        locked: a.locked,
+        last: luandaTime(a.last, period.kind === 'week'),
+      }))
+      .sort((a, b) => b.attempts - a.attempts)
+      .slice(0, LIST_LIMIT),
   };
 }
 
-/** Frases do resumo, iguais no email e no PDF */
-export function highlights(data: ReportData): string[] {
+/* ------------------------------------------------------------------ */
+/* Apresentação: formato habitual de relatório de atividade/auditoria  */
+/* cabeçalho, 4 indicadores, o que precisa de atenção, atividade por   */
+/* pessoa, acessos falhados e, em anexo, o registo detalhado.          */
+/* ------------------------------------------------------------------ */
+
+const BRAND: [number, number, number] = [220, 158, 0];
+const ATTENTION_IN_EMAIL = 5;
+const ATTENTION_IN_PDF = 20;
+
+export function reportTitle(data: ReportData): string {
+  return data.period.kind === 'week'
+    ? 'Relatório semanal de atividade'
+    : 'Relatório diário de atividade';
+}
+
+function fullDate(d: Date): string {
+  const l = new Date(d.getTime() + LUANDA_OFFSET_MS);
+  return `${ddmm(l)}/${l.getUTCFullYear()}`;
+}
+
+export function periodText(data: ReportData): string {
+  const p = data.period;
+  if (p.kind === 'day') return `${p.label}, dia completo`;
+  return `De sexta ${fullDate(p.start)}, 21:00, a sexta ${fullDate(
+    new Date(p.end.getTime() - 1),
+  )}, 21:00`;
+}
+
+function generatedAt(now = new Date()): string {
+  return `${fullDate(now)} ${luandaTime(now)}`;
+}
+
+export function kpis(
+  data: ReportData,
+): Array<{ label: string; value: number }> {
   const t = data.totals;
-  const out: string[] = [];
+  return [
+    { label: 'Alterações da equipa', value: t.team },
+    { label: 'Pessoas ativas', value: t.teamPeople },
+    { label: 'Para verificar', value: t.sensitive },
+    { label: 'Logins falhados', value: t.failedLogins },
+  ];
+}
+
+/** Uma frase simples, para quem não é técnico */
+export function summarySentence(data: ReportData): string {
+  const t = data.totals;
   const week = data.period.kind === 'week';
-  const prevLabel = week ? 'semana anterior' : 'dia anterior';
-  if (t.team === 0) {
-    out.push(
-      `A equipa não fez alterações ${week ? 'nesta semana' : 'neste dia'}.`,
+  const unit = week ? 'na semana anterior' : 'no dia anterior';
+  const parts: string[] = [];
+  if (!t.team) {
+    parts.push(
+      week
+        ? 'A equipa não fez alterações nesta semana.'
+        : 'A equipa não fez alterações neste dia.',
     );
   } else {
-    let line = `A equipa fez ${t.team} alterações (${t.teamPeople} ${
-      t.teamPeople === 1 ? 'pessoa' : 'pessoas'
-    }).`;
+    let s = `A equipa fez ${t.team} ${
+      t.team === 1 ? 'alteração' : 'alterações'
+    }`;
     if (data.previousTotal !== null) {
-      const diff = t.team - data.previousTotal;
-      line +=
-        diff === 0
-          ? ` Igual à ${prevLabel}.`.replace('à dia', 'ao dia')
-          : ` ${diff > 0 ? '+' : ''}${diff} face ${
-              week ? 'à' : 'ao'
-            } ${prevLabel} (${data.previousTotal}).`;
+      const d = t.team - data.previousTotal;
+      s +=
+        d === 0
+          ? `, tantas como ${unit}`
+          : `, ${Math.abs(d)} ${d > 0 ? 'a mais' : 'a menos'} do que ${unit}`;
     }
-    out.push(line);
-    const top = data.people[0];
-    if (top)
-      out.push(
-        `Mais ativo: ${top.name}, com ${top.total} alterações (${top.areas}).`,
-      );
+    parts.push(`${s}.`);
   }
-  if (t.deletes)
-    out.push(
-      `Atenção: ${t.deletes} ${
-        t.deletes === 1 ? 'registo apagado' : 'registos apagados'
-      } pela equipa.`,
-    );
-  if (t.sensitive)
-    out.push(
-      `${t.sensitive} alterações em áreas sensíveis (utilizadores, pagamentos, definições, preços ou apagados).`,
-    );
-  if (t.failedLogins)
-    out.push(`Segurança: ${t.failedLogins} tentativas de login falhadas.`);
-  if (!t.deletes && !t.sensitive && !t.failedLogins)
-    out.push(
-      'Sem alertas: nada apagado, sem alterações sensíveis e sem logins falhados.',
-    );
-  if (t.customers)
-    out.push(
-      `Clientes: ${t.customers} operações de ${t.customerPeople} clientes (carrinho, moradas, encomendas...).`,
-    );
-  return out;
+  if (t.sensitive || t.failedLogins) {
+    const bits: string[] = [];
+    if (t.sensitive)
+      bits.push(
+        `${t.sensitive} ${
+          t.sensitive === 1
+            ? 'situação para verificar'
+            : 'situações para verificar'
+        }`,
+      );
+    if (t.failedLogins)
+      bits.push(
+        `${t.failedLogins} ${
+          t.failedLogins === 1
+            ? 'tentativa de login falhada'
+            : 'tentativas de login falhadas'
+        }`,
+      );
+    parts.push(`Há ${bits.join(' e ')}.`);
+  } else {
+    parts.push('Nada para verificar.');
+  }
+  return parts.join(' ');
+}
+
+/** Mantida para compatibilidade: as frases do resumo */
+export function highlights(data: ReportData): string[] {
+  return [summarySentence(data)];
+}
+
+function peopleRows(data: ReportData): Array<Array<string | number>> {
+  const logins = new Map(
+    data.security.adminLogins.map((l) => [l.name, l.count]),
+  );
+  const rows = data.people.map((p) => [
+    p.name,
+    p.role,
+    logins.get(p.name) ?? 0,
+    p.total,
+    p.areas || '—',
+  ]);
+  // quem só entrou no painel também aparece
+  for (const l of data.security.adminLogins) {
+    if (!data.people.some((p) => p.name === l.name))
+      rows.push([l.name, l.role, l.count, 0, '—']);
+  }
+  return rows;
 }
 
 const esc = (s: unknown) =>
@@ -558,147 +692,52 @@ const esc = (s: unknown) =>
       ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string),
   );
 
-function htmlTable(
-  head: string[],
-  rows: Array<Array<string | number>>,
-  empty: string,
-): string {
-  if (!rows.length)
-    return `<p style="color:#6b7280;margin:4px 0 16px">${esc(empty)}</p>`;
-  const th = head
-    .map(
-      (h) =>
-        `<th style="text-align:left;padding:6px 8px;background:#f3f4f6;border-bottom:1px solid #e5e7eb;font-size:12px">${esc(
-          h,
-        )}</th>`,
-    )
-    .join('');
-  const tr = rows
-    .map(
-      (r) =>
-        `<tr>${r
-          .map(
-            (c) =>
-              `<td style="padding:6px 8px;border-bottom:1px solid #f0f0f0;font-size:13px;vertical-align:top">${esc(
-                c,
-              )}</td>`,
-          )
-          .join('')}</tr>`,
-    )
-    .join('');
-  return `<table style="border-collapse:collapse;width:100%;margin:4px 0 16px">${`<tr>${th}</tr>`}${tr}</table>`;
-}
-
-export function reportTitle(data: ReportData): string {
-  return data.period.kind === 'week'
-    ? `Resumo semanal de operações — ${data.period.label}`
-    : `Alertas de operações — ${data.period.label}`;
-}
-
-export function reportSubtitle(data: ReportData): string {
-  return data.period.kind === 'week'
-    ? 'Encontrar · sexta a sexta, até às 21:00 (hora de Luanda)'
-    : 'Encontrar · dia completo, hora de Luanda';
-}
-
+/** Corpo do email: curto; o relatório completo vai no PDF */
 export function renderHtml(data: ReportData): string {
-  const week = data.period.kind === 'week';
-  const h2 = (t: string) =>
-    `<h2 style="font-size:15px;margin:20px 0 6px;color:#111827">${esc(t)}</h2>`;
-  const list = highlights(data)
-    .map((l) => `<li style="margin:4px 0">${esc(l)}</li>`)
-    .join('');
-  const verificar = `${h2('A verificar')}${htmlTable(
-    ['Hora', 'Quem', 'O quê'],
-    data.sensitive.map((r) => [r.time, r.who, r.what]),
-    'Nada a assinalar.',
-  )}`;
-  const falhados = `${h2('Logins falhados')}${htmlTable(
-    ['Email', 'Motivo', 'Vezes', 'IPs', 'Última'],
-    data.security.failures.map((f) => [
-      f.email,
-      f.outcome,
-      f.count,
-      f.ips,
-      f.last,
-    ]),
-    'Nenhum.',
-  )}`;
-  const equipa = `${h2('Equipa')}${htmlTable(
-    week
-      ? [
-          'Pessoa',
-          'Papel',
-          'Total',
-          'Criou',
-          'Alterou',
-          'Apagou',
-          'Principais áreas',
-          'Primeira',
-          'Última',
-        ]
-      : [
-          'Pessoa',
-          'Papel',
-          'Total',
-          'Criou',
-          'Alterou',
-          'Apagou',
-          'Principais áreas',
-          'Das',
-          'Às',
-        ],
-    data.people.map((p) => [
-      p.name,
-      p.role,
-      p.total,
-      p.created,
-      p.updated,
-      p.deleted,
-      p.areas,
-      p.first,
-      p.last,
-    ]),
-    'Sem alterações da equipa.',
-  )}`;
-  const weekly = week
-    ? `${h2('Por área')}${htmlTable(
-        ['Área', 'Criou', 'Alterou', 'Apagou', 'Total'],
-        data.areas.map((a) => [
-          a.area,
-          a.created,
-          a.updated,
-          a.deleted,
-          a.total,
-        ]),
-        'Sem alterações.',
-      )}
-${h2('Acessos ao admin')}${htmlTable(
-        ['Pessoa', 'Logins', 'IPs'],
-        data.security.adminLogins.map((l) => [l.name, l.count, l.ips]),
-        'Sem logins registados.',
-      )}
-${h2('Atividade de clientes')}${htmlTable(
-        ['Área', 'Operações'],
-        data.customerAreas.map((a) => [a.area, a.total]),
-        'Sem atividade.',
-      )}`
-    : '';
-  const footer = week
-    ? 'O PDF em anexo tem o detalhe de cada alteração da equipa na semana.'
-    : 'Alertas diários: o resumo completo, com PDF, chega à sexta-feira às 21:00.';
-  // diário: primeiro os alertas; semanal: primeiro a equipa
-  const body = week
-    ? `${equipa}\n${verificar}\n${falhados}\n${weekly}`
-    : `${verificar}\n${falhados}\n${equipa}`;
-  return `<!doctype html><html><head><meta charset="utf-8"></head><body style="font-family:Arial,Helvetica,sans-serif;color:#1f2937;max-width:760px;margin:0 auto;padding:16px">
-<h1 style="font-size:19px;margin:0 0 2px">${esc(reportTitle(data))}</h1>
-<p style="color:#6b7280;margin:0 0 12px">${esc(reportSubtitle(data))}</p>
-<ul style="padding-left:18px;margin:0 0 8px">${list}</ul>
-${body}
-<p style="color:#6b7280;font-size:12px;margin-top:20px">${esc(
-    footer,
-  )} Recebe este email por ser administrador ativo do Encontrar.</p>
+  const cell = (k: { label: string; value: number }) =>
+    `<td style="width:25%;padding:10px;border:1px solid #eee;text-align:center"><div style="font-size:22px;font-weight:bold;color:#111827">${
+      k.value
+    }</div><div style="font-size:12px;color:#6b7280">${esc(
+      k.label,
+    )}</div></td>`;
+  const attention = data.sensitive.slice(0, ATTENTION_IN_EMAIL);
+  const more = data.sensitive.length - attention.length;
+  const list = attention.length
+    ? `<table style="border-collapse:collapse;width:100%;font-size:13px">${attention
+        .map(
+          (r) =>
+            `<tr><td style="padding:6px 8px;border-bottom:1px solid #f0f0f0;white-space:nowrap;color:#6b7280">${esc(
+              r.time,
+            )}</td><td style="padding:6px 8px;border-bottom:1px solid #f0f0f0">${esc(
+              r.who,
+            )}</td><td style="padding:6px 8px;border-bottom:1px solid #f0f0f0">${esc(
+              r.what,
+            )}</td></tr>`,
+        )
+        .join('')}</table>${
+        more > 0
+          ? `<p style="font-size:12px;color:#6b7280;margin:6px 0 0">E mais ${more} no PDF.</p>`
+          : ''
+      }`
+    : '<p style="color:#6b7280;margin:4px 0">Nada a assinalar.</p>';
+  return `<!doctype html><html><head><meta charset="utf-8"></head><body style="font-family:Arial,Helvetica,sans-serif;color:#1f2937;max-width:640px;margin:0 auto;padding:16px">
+<div style="border-top:4px solid #DC9E00;padding-top:12px">
+<p style="margin:0;font-size:12px;color:#6b7280">Encontrar</p>
+<h1 style="font-size:19px;margin:2px 0">${esc(reportTitle(data))}</h1>
+<p style="margin:0 0 14px;color:#6b7280;font-size:13px">${esc(
+    periodText(data),
+  )}</p>
+</div>
+<table style="border-collapse:collapse;width:100%;margin:0 0 12px"><tr>${kpis(
+    data,
+  )
+    .map(cell)
+    .join('')}</tr></table>
+<p style="margin:0 0 16px">${esc(summarySentence(data))}</p>
+<h2 style="font-size:15px;margin:0 0 6px">Precisa de atenção</h2>
+${list}
+<p style="margin:18px 0 0">O relatório completo segue em anexo (PDF).</p>
+<p style="color:#9ca3af;font-size:11px;margin-top:20px">Documento interno. Recebe este email por ser administrador ativo do Encontrar.</p>
 </body></html>`;
 }
 
@@ -711,19 +750,23 @@ function pdfText(v: unknown): string {
 
 export function renderPdf(data: ReportData, logoPng?: Buffer): Buffer {
   const doc = new jsPDF({ compress: true });
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const margin = 12;
-  let y = 12;
+  const W = doc.internal.pageSize.getWidth();
+  const H = doc.internal.pageSize.getHeight();
+  const M = 14;
+  const week = data.period.kind === 'week';
 
+  // cabeçalho
+  doc.setFillColor(...BRAND);
+  doc.rect(0, 0, W, 2.5, 'F');
   if (logoPng) {
     try {
       doc.addImage(
         'data:image/png;base64,' + logoPng.toString('base64'),
         'PNG',
-        margin,
-        y,
-        14,
-        14,
+        M,
+        9,
+        13,
+        13,
         undefined,
         'FAST',
       );
@@ -731,134 +774,156 @@ export function renderPdf(data: ReportData, logoPng?: Buffer): Buffer {
       /* sem logo */
     }
   }
-  doc.setFontSize(15);
+  doc.setTextColor(107, 114, 128);
+  doc.setFontSize(9);
+  doc.text('Encontrar', M + 17, 12);
   doc.setTextColor(17, 24, 39);
-  doc.text(pdfText(reportTitle(data)), margin + 18, y + 6);
+  doc.setFontSize(15);
+  doc.text(pdfText(reportTitle(data)), M + 17, 18.5);
   doc.setFontSize(9);
   doc.setTextColor(107, 114, 128);
-  doc.text(pdfText(reportSubtitle(data)), margin + 18, y + 11);
-  y += 20;
+  doc.text(pdfText(periodText(data)), M + 17, 23.5);
+  doc.text(pdfText(`Gerado em ${generatedAt()}`), W - M, 12, {
+    align: 'right',
+  });
+  doc.setDrawColor(229, 231, 235);
+  doc.line(M, 28, W - M, 28);
 
+  // indicadores
+  let y = 33;
+  const boxW = (W - M * 2 - 9) / 4;
+  kpis(data).forEach((k, i) => {
+    const x = M + i * (boxW + 3);
+    doc.setDrawColor(229, 231, 235);
+    doc.setFillColor(250, 250, 250);
+    doc.roundedRect(x, y, boxW, 18, 1.5, 1.5, 'FD');
+    doc.setTextColor(17, 24, 39);
+    doc.setFontSize(16);
+    doc.text(String(k.value), x + boxW / 2, y + 8.5, { align: 'center' });
+    doc.setFontSize(8);
+    doc.setTextColor(107, 114, 128);
+    doc.text(pdfText(k.label), x + boxW / 2, y + 14, { align: 'center' });
+  });
+  y += 25;
   doc.setFontSize(10);
   doc.setTextColor(31, 41, 55);
-  for (const line of highlights(data)) {
-    const wrapped = doc.splitTextToSize(
-      pdfText(`• ${line}`),
-      pageWidth - margin * 2,
-    );
-    doc.text(wrapped, margin, y);
-    y += 5 * wrapped.length;
-  }
+  const sentence = doc.splitTextToSize(
+    pdfText(summarySentence(data)),
+    W - M * 2,
+  );
+  doc.text(sentence, M, y);
+  y += 5 * sentence.length;
 
+  let n = 0;
   const section = (
     title: string,
     head: string[],
     body: Array<Array<string | number>>,
     empty: string,
+    widths?: Record<number, number>,
   ) => {
-    const startY = ((doc as any).lastAutoTable?.finalY ?? y) + 8;
+    n++;
+    const prev = (doc as any).lastAutoTable?.finalY;
+    let startY = (prev && prev > y ? prev : y) + 8;
+    if (startY > H - 40) {
+      doc.addPage();
+      startY = 20;
+    }
     doc.setFontSize(11);
     doc.setTextColor(17, 24, 39);
-    doc.text(title, margin, startY);
+    doc.text(pdfText(`${n}. ${title}`), M, startY);
+    if (!body.length) {
+      doc.setFontSize(9);
+      doc.setTextColor(107, 114, 128);
+      doc.text(pdfText(empty), M, startY + 6);
+      (doc as any).lastAutoTable = { finalY: startY + 7 };
+      return;
+    }
     autoTable(doc, {
-      head: [head],
-      body: body.length
-        ? body.map((r) => r.map(pdfText))
-        : [[empty, ...head.slice(1).map(() => '')]],
-      startY: startY + 2,
-      theme: 'striped',
+      head: [head.map(pdfText)],
+      body: body.map((r) => r.map(pdfText)),
+      startY: startY + 2.5,
+      theme: 'plain',
       headStyles: {
-        fillColor: [243, 244, 246],
+        fillColor: [253, 246, 227],
         textColor: [17, 24, 39],
         fontStyle: 'bold',
       },
-      styles: { fontSize: 8, cellPadding: 1.5, overflow: 'linebreak' },
-      margin: { left: margin, right: margin },
+      styles: {
+        fontSize: 8.5,
+        cellPadding: 1.8,
+        overflow: 'linebreak',
+        lineColor: [235, 235, 235],
+        lineWidth: { bottom: 0.2 } as any,
+      },
+      columnStyles: widths
+        ? Object.fromEntries(
+            Object.entries(widths).map(([k, v]) => [k, { cellWidth: v }]),
+          )
+        : undefined,
+      margin: { left: M, right: M, top: 18 },
     });
   };
 
+  const attention = data.sensitive.slice(0, ATTENTION_IN_PDF);
   section(
-    'Equipa',
-    [
-      'Pessoa',
-      'Papel',
-      'Total',
-      'Criou',
-      'Alterou',
-      'Apagou',
-      'Principais áreas',
-      data.period.kind === 'week' ? 'Primeira' : 'Das',
-      data.period.kind === 'week' ? 'Última' : 'Às',
-    ],
-    data.people.map((p) => [
-      p.name,
-      p.role,
-      p.total,
-      p.created,
-      p.updated,
-      p.deleted,
-      p.areas,
-      p.first,
-      p.last,
-    ]),
-    'Sem alterações da equipa.',
-  );
-  section(
-    'Por área',
-    ['Área', 'Criou', 'Alterou', 'Apagou', 'Total'],
-    data.areas.map((a) => [a.area, a.created, a.updated, a.deleted, a.total]),
-    'Sem alterações.',
-  );
-  section(
-    'A verificar',
-    ['Hora', 'Quem', 'O quê'],
-    data.sensitive.map((r) => [r.time, r.who, r.what]),
+    'Precisa de atenção',
+    ['Quando', 'Quem', 'O que aconteceu'],
+    attention.map((r) => [r.time, r.who, r.what]),
     'Nada a assinalar.',
+    { 0: week ? 26 : 16, 1: 38 },
   );
   section(
-    'Acessos ao admin',
-    ['Pessoa', 'Logins', 'IPs'],
-    data.security.adminLogins.map((l) => [l.name, l.count, l.ips]),
-    'Sem logins registados.',
+    'Atividade por pessoa',
+    ['Pessoa', 'Função', 'Entradas no painel', 'Alterações', 'Onde trabalhou'],
+    peopleRows(data),
+    'Ninguém da equipa entrou ou fez alterações.',
+    { 0: 40, 1: 24, 2: 22, 3: 20 },
   );
+  if (week)
+    section(
+      'Atividade por dia',
+      ['Dia', 'Alterações da equipa', 'Logins falhados'],
+      data.days.map((d) => [d.label, d.team, d.failed]),
+      'Sem atividade.',
+    );
   section(
-    'Logins falhados',
-    ['Email', 'Motivo', 'Vezes', 'IPs', 'Última'],
-    data.security.failures.map((f) => [
+    'Tentativas de login falhadas',
+    ['Email usado', 'Tentativas', 'Conta bloqueada', 'Última'],
+    data.failedAccess.map((f) => [
       f.email,
-      f.outcome,
-      f.count,
-      f.ips,
+      f.attempts,
+      f.locked ? 'Sim' : 'Não',
       f.last,
     ]),
-    'Nenhum.',
-  );
-  section(
-    'Atividade de clientes',
-    ['Área', 'Operações'],
-    data.customerAreas.map((a) => [a.area, a.total]),
-    'Sem atividade.',
+    'Nenhuma.',
   );
   section(
     data.detailTruncated
-      ? `Detalhe da equipa (primeiras ${data.detail.length}; mais ${data.detailTruncated} no admin)`
-      : 'Detalhe da equipa',
-    ['Hora', 'Quem', 'O quê'],
+      ? `Anexo: registo detalhado (primeiras ${data.detail.length}; mais ${data.detailTruncated} no admin, em Operações)`
+      : 'Anexo: registo detalhado',
+    ['Quando', 'Quem', 'O que aconteceu'],
     data.detail.map((r) => [r.time, r.who, r.what]),
-    'Sem alterações.',
+    'Sem alterações da equipa.',
+    { 0: week ? 26 : 16, 1: 38 },
   );
 
+  // rodapé
   const pages = doc.getNumberOfPages();
   for (let i = 1; i <= pages; i++) {
     doc.setPage(i);
-    doc.setFontSize(8);
+    doc.setDrawColor(229, 231, 235);
+    doc.line(M, H - 11, W - M, H - 11);
+    doc.setFontSize(7.5);
     doc.setTextColor(150);
     doc.text(
-      `Página ${i} de ${pages}`,
-      pageWidth - margin,
-      doc.internal.pageSize.getHeight() - 6,
-      { align: 'right' },
+      pdfText(
+        `Encontrar · ${reportTitle(data)} · Documento interno e confidencial`,
+      ),
+      M,
+      H - 7,
     );
+    doc.text(`Página ${i} de ${pages}`, W - M, H - 7, { align: 'right' });
   }
   return Buffer.from(doc.output('arraybuffer'));
 }

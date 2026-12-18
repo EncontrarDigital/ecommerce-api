@@ -163,8 +163,8 @@ describe('relatório de operações', () => {
       },
     ]);
     expect(data.security.adminLogins).toEqual([
-      { name: 'Ana Silva', count: 1, ips: '10.0.0.1' },
-      { name: 'Rui', count: 1, ips: '10.0.0.2' },
+      { name: 'Ana Silva', role: 'Administrador', count: 1, ips: '10.0.0.1' },
+      { name: 'Rui', role: 'Gestor', count: 1, ips: '10.0.0.2' },
     ]);
   });
 
@@ -176,7 +176,7 @@ describe('relatório de operações', () => {
       'Apagou o utilizador #12',
     ]);
     expect(highlights(data)[0]).toBe(
-      'A equipa fez 5 alterações (3 pessoas). +3 face ao dia anterior (2).',
+      'A equipa fez 5 alterações, 3 a mais do que no dia anterior. Há 4 situações para verificar e 2 tentativas de login falhadas.',
     );
   });
 
@@ -233,20 +233,21 @@ describe('relatório de operações', () => {
     const weekly = buildReport(logs, users, w, 0);
     expect(weekly.people[0].first).toBe('17/12 09:15');
     expect(highlights(weekly)[0]).toBe(
-      'A equipa fez 5 alterações (3 pessoas). +5 face à semana anterior (0).',
+      'A equipa fez 5 alterações, 5 a mais do que na semana anterior. Há 4 situações para verificar e 2 tentativas de login falhadas.',
     );
-    expect(renderHtml(weekly)).toContain('Resumo semanal de operações');
+    expect(renderHtml(weekly)).toContain('Relatório semanal de atividade');
   });
 
   it('diário sem dados continua a ter conteúdo', () => {
     const empty = buildReport([], users, luandaDay(at('12:00')), 0);
     expect(highlights(empty)).toEqual([
-      'A equipa não fez alterações neste dia.',
-      'Sem alertas: nada apagado, sem alterações sensíveis e sem logins falhados.',
+      'A equipa não fez alterações neste dia. Nada para verificar.',
     ]);
     const html = renderHtml(empty);
-    expect(html).toContain('Alertas de operações');
+    expect(html).toContain('Relatório diário de atividade');
     expect(html).toContain('Nada a assinalar.');
+    const pdf = renderPdf(empty);
+    expect(pdf.subarray(0, 4).toString()).toBe('%PDF');
   });
 
   it('junta repetições, traduz áreas técnicas e ignora o checkout', () => {
