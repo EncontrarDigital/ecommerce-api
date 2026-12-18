@@ -12,8 +12,11 @@ import { MailService } from '../mail/mail.service';
 import { REDIS_CLIENT } from '../redis/redis.constants';
 import {
   buildReport,
+  lastFriday21,
   luandaDay,
+  luandaWeek,
   renderHtml,
+  reportTitle,
   renderPdf,
   ReportData,
   ReportPeriod,
@@ -54,16 +57,27 @@ export class OperationLogsReportService {
     ) as any;
   }
 
-  /** Todos os dias às 07:00 de Luanda, com o dia anterior completo */
+  /** Alertas: todos os dias às 07:00 de Luanda, com o dia anterior (vai sempre, mesmo sem dados) */
   @Cron('0 7 * * *', { timeZone: 'Africa/Luanda' })
   async sendDailyReport(): Promise<void> {
-    const period = luandaDay(new Date(Date.now() - DAY_MS));
-    // um envio por dia, mesmo com várias réplicas ou reinícios
-    const lockKey = `operation-logs-report:${period.label}`;
+    await this.sendOnce(luandaDay(new Date(Date.now() - DAY_MS)));
+  }
+
+  /** Resumo semanal: sexta-feira às 21:00 de Luanda, da sexta anterior até agora */
+  @Cron('0 21 * * 5', { timeZone: 'Africa/Luanda' })
+  async sendWeeklyReport(): Promise<void> {
+    await this.sendOnce(
+      luandaWeek(lastFriday21(new Date(Date.now() + 60 * 1000))),
+    );
+  }
+
+  /** Um envio por período, mesmo com várias réplicas ou reinícios */
+  private async sendOnce(period: ReportPeriod): Promise<void> {
+    const lockKey = `operation-logs-report:${period.kind}:${period.label}`;
     let acquired = false;
     try {
       acquired =
-        (await this.redisSet(lockKey, '1', 'EX', 2 * 24 * 60 * 60, 'NX')) ===
+        (await this.redisSet(lockKey, '1', 'EX', (8 * DAY_MS) / 1000, 'NX')) ===
         'OK';
     } catch (err) {
       this.logger.error(
@@ -73,14 +87,14 @@ export class OperationLogsReportService {
     }
     if (!acquired) {
       this.logger.log(
-        `Relatório de ${period.label} já enviado ou em envio noutra réplica.`,
+        `Relatório ${period.kind} ${period.label} já enviado ou em envio noutra réplica.`,
       );
       return;
     }
     try {
       const sent = await this.send(period);
       this.logger.log(
-        `Relatório de operações de ${period.label} enviado a ${sent} administradores.`,
+        `Relatório ${period.kind} ${period.label} enviado a ${sent} administradores.`,
       );
     } catch (err) {
       this.logger.error(
@@ -91,13 +105,24 @@ export class OperationLogsReportService {
     }
   }
 
-  /** Gera o relatório de um dia (data em Luanda, AAAA-MM-DD; por omissão ontem), sem enviar */
-  async build(
-    date?: string,
-  ): Promise<{ data: ReportData; html: string; pdf: Buffer }> {
-    const period = luandaDay(
+  /**
+   * Período pedido na pré-visualização ou no envio manual (datas de Luanda, AAAA-MM-DD).
+   * Diário: o dia (por omissão ontem). Semanal: a semana que acaba na sexta às 21:00 dessa data.
+   */
+  period(kind: 'day' | 'week' = 'day', date?: string): ReportPeriod {
+    if (kind === 'week') {
+      const ref = date ? new Date(`${date}T23:59:00+01:00`) : new Date();
+      return luandaWeek(lastFriday21(ref));
+    }
+    return luandaDay(
       date ? new Date(`${date}T12:00:00+01:00`) : new Date(Date.now() - DAY_MS),
     );
+  }
+
+  /** Gera o relatório sem enviar */
+  async build(
+    period: ReportPeriod,
+  ): Promise<{ data: ReportData; html: string; pdf: Buffer }> {
     const data = await this.collect(period);
     return {
       data,
@@ -116,26 +141,37 @@ export class OperationLogsReportService {
       return 0;
     }
     const data = await this.collect(period);
+    const week = period.kind === 'week';
     const html = renderHtml(data);
-    const pdf = renderPdf(data, this.loadLogo());
-    const subject = `Encontrar · Operações de ${period.label}${
-      data.totals.deletes ? ` · ${data.totals.deletes} apagados` : ''
-    }`;
-    const fileDate = period.label.split('/').reverse().join('-');
+    const t = data.totals;
+    const alerts = t.deletes + t.sensitive + t.failedLogins;
+    const subject = week
+      ? `Encontrar · Resumo semanal ${period.label}`
+      : `Encontrar · Alertas de ${period.label} · ${
+          alerts ? `${alerts} a verificar` : 'sem alertas'
+        }`;
+    // o PDF só vai no resumo semanal
+    const attachments = week
+      ? [
+          {
+            filename: `operacoes-semana-${period.end
+              .toISOString()
+              .slice(0, 10)}.pdf`,
+            content: renderPdf(data, this.loadLogo()),
+            contentType: 'application/pdf',
+          },
+        ]
+      : [];
     let sent = 0;
     for (const r of recipients) {
       const ok = await this.mailService.sendMailWithAttachment({
         to: r.email,
         subject,
-        text: `Relatório de operações de ${period.label}. Abra este email num programa que mostre HTML ou veja o PDF em anexo.`,
+        text: `${reportTitle(
+          data,
+        )}. Abra este email num programa que mostre HTML.`,
         html,
-        attachments: [
-          {
-            filename: `operacoes-${fileDate}.pdf`,
-            content: pdf,
-            contentType: 'application/pdf',
-          },
-        ],
+        attachments,
       });
       if (ok) sent++;
     }
@@ -172,7 +208,8 @@ export class OperationLogsReportService {
   }
 
   private async collect(period: ReportPeriod): Promise<ReportData> {
-    const previousStart = new Date(period.start.getTime() - DAY_MS);
+    const length = period.end.getTime() - period.start.getTime();
+    const previousStart = new Date(period.start.getTime() - length);
     const [logs, previousLogs] = await Promise.all([
       this.operationLogsService.getLogsBetween(period.start, period.end),
       this.operationLogsService.getLogsBetween(previousStart, period.start),
@@ -184,7 +221,7 @@ export class OperationLogsReportService {
     const previous = buildReport(
       previousLogs,
       users,
-      luandaDay(previousStart),
+      { start: previousStart, end: period.start, label: '', kind: period.kind },
       null,
     );
     return buildReport(logs, users, period, previous.totals.team);

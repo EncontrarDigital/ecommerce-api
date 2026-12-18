@@ -1,7 +1,9 @@
 import {
   buildReport,
   highlights,
+  lastFriday21,
   luandaDay,
+  luandaWeek,
   renderHtml,
   renderPdf,
   ReportLog,
@@ -212,5 +214,87 @@ describe('relatório de operações', () => {
     );
     expect(pdf.subarray(0, 4).toString()).toBe('%PDF');
     expect(pdf.length).toBeLessThan(500 * 1024);
+  });
+
+  it('semana: sexta às 21:00 até sexta às 21:00, horas com data', () => {
+    // 18/12/2026 é sexta-feira
+    expect(lastFriday21(new Date('2026-12-18T20:01:00Z')).toISOString()).toBe(
+      '2026-12-18T20:00:00.000Z',
+    );
+    expect(lastFriday21(new Date('2026-12-18T19:59:00Z')).toISOString()).toBe(
+      '2026-12-11T20:00:00.000Z',
+    );
+    expect(lastFriday21(new Date('2026-12-16T10:00:00Z')).toISOString()).toBe(
+      '2026-12-11T20:00:00.000Z',
+    );
+    const w = luandaWeek(new Date('2026-12-18T20:00:00Z'));
+    expect(w.label).toBe('11/12 a 18/12/2026');
+    expect(w.kind).toBe('week');
+    const weekly = buildReport(logs, users, w, 0);
+    expect(weekly.people[0].first).toBe('17/12 09:15');
+    expect(highlights(weekly)[0]).toBe(
+      'A equipa fez 5 alterações (3 pessoas). +5 face à semana anterior (0).',
+    );
+    expect(renderHtml(weekly)).toContain('Resumo semanal de operações');
+  });
+
+  it('diário sem dados continua a ter conteúdo', () => {
+    const empty = buildReport([], users, luandaDay(at('12:00')), 0);
+    expect(highlights(empty)).toEqual([
+      'A equipa não fez alterações neste dia.',
+      'Sem alertas: nada apagado, sem alterações sensíveis e sem logins falhados.',
+    ]);
+    const html = renderHtml(empty);
+    expect(html).toContain('Alertas de operações');
+    expect(html).toContain('Nada a assinalar.');
+  });
+
+  it('junta repetições, traduz áreas técnicas e ignora o checkout', () => {
+    const r = buildReport(
+      [
+        {
+          id: 1,
+          userId: 1,
+          action: 'delete',
+          entity: 'Search-tags',
+          entityId: '5',
+          timestamp: at('17:39'),
+        },
+        {
+          id: 2,
+          userId: 1,
+          action: 'delete',
+          entity: 'Search-tags',
+          entityId: '5',
+          timestamp: at('17:39'),
+        },
+        {
+          id: 3,
+          userId: 1,
+          action: 'delete',
+          entity: 'Search-tags',
+          entityId: '5',
+          timestamp: at('17:45'),
+        },
+        {
+          id: 4,
+          userId: 1,
+          action: 'create',
+          entity: 'Payments',
+          details: { body: { orderId: 9 } },
+          timestamp: at('18:00'),
+        },
+      ],
+      users,
+      luandaDay(at('12:00')),
+      null,
+    );
+    expect(r.sensitive).toEqual([
+      {
+        time: '17:39–17:45',
+        who: 'Ana Silva',
+        what: 'Apagou etiquetas de pesquisa #5 (3×)',
+      },
+    ]);
   });
 });

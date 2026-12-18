@@ -27,8 +27,10 @@ export interface ReportUser {
 export interface ReportPeriod {
   start: Date;
   end: Date;
-  /** ex.: "17/12/2026" */
+  /** ex.: "17/12/2026" ou "13/12 a 19/12/2026" */
   label: string;
+  /** dia (alertas diários) ou semana (resumo de sexta-feira) */
+  kind: 'day' | 'week';
 }
 
 interface Row {
@@ -188,14 +190,49 @@ export function luandaDay(date: Date): ReportPeriod {
   const label = `${String(local.getUTCDate()).padStart(2, '0')}/${String(
     local.getUTCMonth() + 1,
   ).padStart(2, '0')}/${local.getUTCFullYear()}`;
-  return { start, end, label };
+  return { start, end, label, kind: 'day' };
 }
 
-function luandaTime(ts: Date | string): string {
+function ddmm(d: Date): string {
+  return `${String(d.getUTCDate()).padStart(2, '0')}/${String(
+    d.getUTCMonth() + 1,
+  ).padStart(2, '0')}`;
+}
+
+/** Semana que termina em `end` (ex.: sexta às 21:00): [end - 7 dias, end) */
+export function luandaWeek(end: Date): ReportPeriod {
+  const start = new Date(end.getTime() - 7 * 24 * 60 * 60 * 1000);
+  const a = new Date(start.getTime() + LUANDA_OFFSET_MS);
+  const b = new Date(end.getTime() - 1 + LUANDA_OFFSET_MS);
+  return {
+    start,
+    end,
+    label: `${ddmm(a)} a ${ddmm(b)}/${b.getUTCFullYear()}`,
+    kind: 'week',
+  };
+}
+
+/** Sexta-feira às 21:00 de Luanda da semana de `date` (a última que já passou) */
+export function lastFriday21(date: Date): Date {
+  const local = new Date(date.getTime() + LUANDA_OFFSET_MS);
+  const back = (local.getUTCDay() - 5 + 7) % 7;
+  let friday =
+    Date.UTC(
+      local.getUTCFullYear(),
+      local.getUTCMonth(),
+      local.getUTCDate() - back,
+      21,
+    ) - LUANDA_OFFSET_MS;
+  if (friday > date.getTime()) friday -= 7 * 24 * 60 * 60 * 1000;
+  return new Date(friday);
+}
+
+function luandaTime(ts: Date | string, withDate = false): string {
   const d = new Date(new Date(ts).getTime() + LUANDA_OFFSET_MS);
-  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(
+  const hm = `${String(d.getUTCHours()).padStart(2, '0')}:${String(
     d.getUTCMinutes(),
   ).padStart(2, '0')}`;
+  return withDate ? `${ddmm(d)} ${hm}` : hm;
 }
 
 /** Só conta como cliente quem tem papel de cliente; contas já apagadas ficam na equipa */
@@ -215,8 +252,16 @@ function describe(log: ReportLog): {
     details: log.details,
     description: log.description,
   });
+  // frases genéricas trazem o nome técnico (ex.: "Apagou Search-tags #5")
+  const raw = String(log.entity || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const text = raw
+    ? d.text.replace(
+        new RegExp(` ${raw}(?= |$)`),
+        ` ${areaLabel(log.entity).toLowerCase()}`,
+      )
+    : d.text;
   return {
-    text: d.text,
+    text,
     system: d.system,
     priceChanged: d.changes.some(
       (c) => c.label === 'preço' || c.label === 'preço de compra',
@@ -227,8 +272,30 @@ function describe(log: ReportLog): {
 function isSensitive(log: ReportLog, priceChanged: boolean): boolean {
   if (log.action === 'delete') return true;
   const area = areaKey(log.entity);
+  // iniciar o pagamento online de uma encomenda é o checkout normal, não uma alteração
+  if (area === 'payments' && log.action === 'create') return false;
   if (SENSITIVE_AREAS.has(area)) return true;
   return area === 'products' && log.action === 'update' && priceChanged;
+}
+
+/** Junta linhas seguidas iguais (mesma pessoa e mesma ação): "Fez X (6×)", com o intervalo de horas */
+export function collapseRows(rows: Row[]): Row[] {
+  const out: Array<Row & { n: number; firstTime: string }> = [];
+  for (const r of rows) {
+    const prev = out[out.length - 1];
+    if (prev && prev.who === r.who && prev.what === r.what) {
+      prev.n++;
+      const end = r.time.split(' ').pop();
+      prev.time = prev.firstTime.endsWith(end)
+        ? prev.firstTime
+        : `${prev.firstTime}–${end}`;
+    } else {
+      out.push({ ...r, n: 1, firstTime: r.time });
+    }
+  }
+  return out.map(({ n, firstTime, ...r }) =>
+    n > 1 ? { ...r, what: `${r.what} (${n}×)` } : r,
+  );
 }
 
 function topAreas(counts: Map<string, number>, n = 3): string {
@@ -363,7 +430,7 @@ export function buildReport(
     areas.set(area, a);
 
     const row = {
-      time: luandaTime(ts),
+      time: luandaTime(ts, period.kind === 'week'),
       who: userName(user, log.userId),
       what: described.text,
     };
@@ -392,8 +459,8 @@ export function buildReport(
         updated: p.updated,
         deleted: p.deleted,
         areas: topAreas(p.areas),
-        first: luandaTime(p.first),
-        last: luandaTime(p.last),
+        first: luandaTime(p.first, period.kind === 'week'),
+        last: luandaTime(p.last, period.kind === 'week'),
       }))
       .sort((a, b) => b.total - a.total),
     areas: [...areas.entries()]
@@ -406,7 +473,7 @@ export function buildReport(
     customerAreas: [...customerAreas.entries()]
       .map(([k, v]) => ({ area: areaLabel(k), total: v }))
       .sort((a, b) => b.total - a.total),
-    sensitive: sensitive.slice(-LIST_LIMIT),
+    sensitive: collapseRows(sensitive).slice(-LIST_LIMIT),
     security: {
       adminLogins: [...adminLogins.entries()]
         .map(([id, e]) => ({
@@ -421,13 +488,13 @@ export function buildReport(
           outcome: f.outcome,
           count: f.count,
           ips: [...f.ips].slice(0, 4).join(', '),
-          last: luandaTime(f.last),
+          last: luandaTime(f.last, period.kind === 'week'),
         }))
         .sort((a, b) => b.count - a.count)
         .slice(0, LIST_LIMIT),
     },
-    detail: detail.slice(0, DETAIL_LIMIT),
-    detailTruncated: Math.max(0, detail.length - DETAIL_LIMIT),
+    detail: collapseRows(detail).slice(0, DETAIL_LIMIT),
+    detailTruncated: Math.max(0, collapseRows(detail).length - DETAIL_LIMIT),
   };
 }
 
@@ -435,8 +502,12 @@ export function buildReport(
 export function highlights(data: ReportData): string[] {
   const t = data.totals;
   const out: string[] = [];
+  const week = data.period.kind === 'week';
+  const prevLabel = week ? 'semana anterior' : 'dia anterior';
   if (t.team === 0) {
-    out.push('A equipa não fez alterações neste dia.');
+    out.push(
+      `A equipa não fez alterações ${week ? 'nesta semana' : 'neste dia'}.`,
+    );
   } else {
     let line = `A equipa fez ${t.team} alterações (${t.teamPeople} ${
       t.teamPeople === 1 ? 'pessoa' : 'pessoas'
@@ -445,10 +516,10 @@ export function highlights(data: ReportData): string[] {
       const diff = t.team - data.previousTotal;
       line +=
         diff === 0
-          ? ' Igual ao dia anterior.'
-          : ` ${diff > 0 ? '+' : ''}${diff} face ao dia anterior (${
-              data.previousTotal
-            }).`;
+          ? ` Igual à ${prevLabel}.`.replace('à dia', 'ao dia')
+          : ` ${diff > 0 ? '+' : ''}${diff} face ${
+              week ? 'à' : 'ao'
+            } ${prevLabel} (${data.previousTotal}).`;
     }
     out.push(line);
     const top = data.people[0];
@@ -469,6 +540,10 @@ export function highlights(data: ReportData): string[] {
     );
   if (t.failedLogins)
     out.push(`Segurança: ${t.failedLogins} tentativas de login falhadas.`);
+  if (!t.deletes && !t.sensitive && !t.failedLogins)
+    out.push(
+      'Sem alertas: nada apagado, sem alterações sensíveis e sem logins falhados.',
+    );
   if (t.customers)
     out.push(
       `Clientes: ${t.customers} operações de ${t.customerPeople} clientes (carrinho, moradas, encomendas...).`,
@@ -514,30 +589,65 @@ function htmlTable(
   return `<table style="border-collapse:collapse;width:100%;margin:4px 0 16px">${`<tr>${th}</tr>`}${tr}</table>`;
 }
 
+export function reportTitle(data: ReportData): string {
+  return data.period.kind === 'week'
+    ? `Resumo semanal de operações — ${data.period.label}`
+    : `Alertas de operações — ${data.period.label}`;
+}
+
+export function reportSubtitle(data: ReportData): string {
+  return data.period.kind === 'week'
+    ? 'Encontrar · sexta a sexta, até às 21:00 (hora de Luanda)'
+    : 'Encontrar · dia completo, hora de Luanda';
+}
+
 export function renderHtml(data: ReportData): string {
+  const week = data.period.kind === 'week';
   const h2 = (t: string) =>
     `<h2 style="font-size:15px;margin:20px 0 6px;color:#111827">${esc(t)}</h2>`;
   const list = highlights(data)
     .map((l) => `<li style="margin:4px 0">${esc(l)}</li>`)
     .join('');
-  return `<!doctype html><html><body style="font-family:Arial,Helvetica,sans-serif;color:#1f2937;max-width:760px;margin:0 auto;padding:16px">
-<h1 style="font-size:19px;margin:0 0 2px">Relatório de operações — ${esc(
-    data.period.label,
-  )}</h1>
-<p style="color:#6b7280;margin:0 0 12px">Encontrar · dia completo, hora de Luanda</p>
-<ul style="padding-left:18px;margin:0 0 8px">${list}</ul>
-${h2('Equipa')}${htmlTable(
-    [
-      'Pessoa',
-      'Papel',
-      'Total',
-      'Criou',
-      'Alterou',
-      'Apagou',
-      'Principais áreas',
-      'Das',
-      'Às',
-    ],
+  const verificar = `${h2('A verificar')}${htmlTable(
+    ['Hora', 'Quem', 'O quê'],
+    data.sensitive.map((r) => [r.time, r.who, r.what]),
+    'Nada a assinalar.',
+  )}`;
+  const falhados = `${h2('Logins falhados')}${htmlTable(
+    ['Email', 'Motivo', 'Vezes', 'IPs', 'Última'],
+    data.security.failures.map((f) => [
+      f.email,
+      f.outcome,
+      f.count,
+      f.ips,
+      f.last,
+    ]),
+    'Nenhum.',
+  )}`;
+  const equipa = `${h2('Equipa')}${htmlTable(
+    week
+      ? [
+          'Pessoa',
+          'Papel',
+          'Total',
+          'Criou',
+          'Alterou',
+          'Apagou',
+          'Principais áreas',
+          'Primeira',
+          'Última',
+        ]
+      : [
+          'Pessoa',
+          'Papel',
+          'Total',
+          'Criou',
+          'Alterou',
+          'Apagou',
+          'Principais áreas',
+          'Das',
+          'Às',
+        ],
     data.people.map((p) => [
       p.name,
       p.role,
@@ -550,39 +660,45 @@ ${h2('Equipa')}${htmlTable(
       p.last,
     ]),
     'Sem alterações da equipa.',
-  )}
-${h2('Por área')}${htmlTable(
-    ['Área', 'Criou', 'Alterou', 'Apagou', 'Total'],
-    data.areas.map((a) => [a.area, a.created, a.updated, a.deleted, a.total]),
-    'Sem alterações.',
-  )}
-${h2('A verificar')}${htmlTable(
-    ['Hora', 'Quem', 'O quê'],
-    data.sensitive.map((r) => [r.time, r.who, r.what]),
-    'Nada a assinalar.',
-  )}
+  )}`;
+  const weekly = week
+    ? `${h2('Por área')}${htmlTable(
+        ['Área', 'Criou', 'Alterou', 'Apagou', 'Total'],
+        data.areas.map((a) => [
+          a.area,
+          a.created,
+          a.updated,
+          a.deleted,
+          a.total,
+        ]),
+        'Sem alterações.',
+      )}
 ${h2('Acessos ao admin')}${htmlTable(
-    ['Pessoa', 'Logins', 'IPs'],
-    data.security.adminLogins.map((l) => [l.name, l.count, l.ips]),
-    'Sem logins registados.',
-  )}
-${h2('Logins falhados')}${htmlTable(
-    ['Email', 'Motivo', 'Vezes', 'IPs', 'Última'],
-    data.security.failures.map((f) => [
-      f.email,
-      f.outcome,
-      f.count,
-      f.ips,
-      f.last,
-    ]),
-    'Nenhum.',
-  )}
+        ['Pessoa', 'Logins', 'IPs'],
+        data.security.adminLogins.map((l) => [l.name, l.count, l.ips]),
+        'Sem logins registados.',
+      )}
 ${h2('Atividade de clientes')}${htmlTable(
-    ['Área', 'Operações'],
-    data.customerAreas.map((a) => [a.area, a.total]),
-    'Sem atividade.',
-  )}
-<p style="color:#6b7280;font-size:12px;margin-top:20px">O PDF em anexo tem o detalhe de cada alteração da equipa. Recebe este email por ser administrador ativo do Encontrar.</p>
+        ['Área', 'Operações'],
+        data.customerAreas.map((a) => [a.area, a.total]),
+        'Sem atividade.',
+      )}`
+    : '';
+  const footer = week
+    ? 'O PDF em anexo tem o detalhe de cada alteração da equipa na semana.'
+    : 'Alertas diários: o resumo completo, com PDF, chega à sexta-feira às 21:00.';
+  // diário: primeiro os alertas; semanal: primeiro a equipa
+  const body = week
+    ? `${equipa}\n${verificar}\n${falhados}\n${weekly}`
+    : `${verificar}\n${falhados}\n${equipa}`;
+  return `<!doctype html><html><head><meta charset="utf-8"></head><body style="font-family:Arial,Helvetica,sans-serif;color:#1f2937;max-width:760px;margin:0 auto;padding:16px">
+<h1 style="font-size:19px;margin:0 0 2px">${esc(reportTitle(data))}</h1>
+<p style="color:#6b7280;margin:0 0 12px">${esc(reportSubtitle(data))}</p>
+<ul style="padding-left:18px;margin:0 0 8px">${list}</ul>
+${body}
+<p style="color:#6b7280;font-size:12px;margin-top:20px">${esc(
+    footer,
+  )} Recebe este email por ser administrador ativo do Encontrar.</p>
 </body></html>`;
 }
 
@@ -617,10 +733,10 @@ export function renderPdf(data: ReportData, logoPng?: Buffer): Buffer {
   }
   doc.setFontSize(15);
   doc.setTextColor(17, 24, 39);
-  doc.text(`Relatório de operações — ${data.period.label}`, margin + 18, y + 6);
+  doc.text(pdfText(reportTitle(data)), margin + 18, y + 6);
   doc.setFontSize(9);
   doc.setTextColor(107, 114, 128);
-  doc.text('Encontrar · dia completo, hora de Luanda', margin + 18, y + 11);
+  doc.text(pdfText(reportSubtitle(data)), margin + 18, y + 11);
   y += 20;
 
   doc.setFontSize(10);
@@ -671,8 +787,8 @@ export function renderPdf(data: ReportData, logoPng?: Buffer): Buffer {
       'Alterou',
       'Apagou',
       'Principais áreas',
-      'Das',
-      'Às',
+      data.period.kind === 'week' ? 'Primeira' : 'Das',
+      data.period.kind === 'week' ? 'Última' : 'Às',
     ],
     data.people.map((p) => [
       p.name,
