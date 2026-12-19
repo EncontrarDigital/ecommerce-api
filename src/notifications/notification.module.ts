@@ -10,11 +10,13 @@ import { UsersModule } from 'src/users/users.module';
 import { NotificationsGateway } from 'src/notifications.gateway';
 import { FcmService } from './fcm.service';
 import { RedisModule } from 'src/redis';
+import { PresenceModule } from 'src/presence/presence.module';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Notification, DeviceToken, User]),
     UsersModule,
-    RedisModule],
+    RedisModule,
+    PresenceModule],
   providers: [NotificationsService, NotificationsGateway, FcmService],
   controllers: [NotificationsController],
   exports: [NotificationsService, NotificationsGateway],
