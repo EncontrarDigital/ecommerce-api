@@ -41,6 +41,7 @@ import {
 } from './models/campaign-delivery.entity';
 import { blockedRecipients, htmlToText } from './recipients';
 import { ResendClient } from './resend.client';
+import { nextRun, normalizeRecurrence } from './recurrence';
 
 /** Definição (tabela settings) com o remetente das campanhas */
 export const CAMPAIGN_SENDER_SETTING = 'Comunicação: remetente das campanhas';
@@ -55,6 +56,9 @@ const EMAIL_PAUSE_MS = 600;
 /** Cada passagem trata uma campanha durante no máximo este tempo e larga-a para a próxima */
 const TICK_BUDGET_MS = 45_000;
 const LEASE = `interval '3 minutes'`;
+/** Limite de marketing: a mesma pessoa não recebe mais de 1 email (ou 1 push) de campanha neste intervalo */
+const FREQUENCY_CAP = `interval '20 hours'`;
+const EDITABLE = [CampaignStatus.Draft, CampaignStatus.Scheduled, CampaignStatus.Recurring];
 
 export interface AudienceRecipient {
   key: string;
@@ -111,11 +115,13 @@ export class CampaignsService {
       .orderBy('c.created', 'DESC')
       .skip((page - 1) * limit)
       .take(limit);
+    if (query.parentId) qb.andWhere('c.parentId = :pid', { pid: query.parentId });
+    else qb.andWhere('c.parentId IS NULL');
     if (query.status) qb.andWhere('c.status = :status', { status: query.status });
     const q = query.q?.trim();
     if (q) qb.andWhere('c.name ILIKE :q', { q: `%${q}%` });
     const [items, total] = await qb.getManyAndCount();
-    const stats = await this.statsFor(items.map((c) => c.id));
+    const stats = await this.statsFor(items.map((c) => c.id), !query.parentId);
     return {
       items: items.map((c) => ({ ...c, stats: stats[c.id] || {} })),
       total,
@@ -141,9 +147,10 @@ export class CampaignsService {
 
   async update(id: number, dto: CampaignDto): Promise<Campaign> {
     const c = await this.get(id);
-    if (![CampaignStatus.Draft, CampaignStatus.Scheduled].includes(c.status))
-      throw bad('campaign already sent');
+    if (!EDITABLE.includes(c.status)) throw bad('campaign already sent');
     this.apply(c, dto);
+    // Numa campanha que se repete, as alterações valem para as próximas execuções
+    if (c.status === CampaignStatus.Recurring) this.validateForSend(c);
     // Editar uma agendada volta a rascunho: tem de ser agendada outra vez de propósito
     if (c.status === CampaignStatus.Scheduled) {
       c.status = CampaignStatus.Draft;
@@ -373,11 +380,31 @@ export class CampaignsService {
   }
 
   /** Enviar já (sem data) ou agendar */
-  async send(id: number, user: User, scheduledAt?: string | null) {
+  async send(
+    id: number,
+    user: User,
+    scheduledAt?: string | null,
+    recurrence?: Record<string, any> | null,
+  ) {
     const c = await this.get(id);
-    if (![CampaignStatus.Draft, CampaignStatus.Scheduled].includes(c.status))
-      throw bad('campaign already sent');
+    if (!EDITABLE.includes(c.status)) throw bad('campaign already sent');
     this.validateForSend(c);
+    if (recurrence) {
+      let rec;
+      try {
+        rec = normalizeRecurrence(recurrence);
+      } catch (e) {
+        throw bad(e.message);
+      }
+      const first = nextRun(rec, new Date());
+      if (!first) throw bad('recurrence already ended');
+      c.status = CampaignStatus.Recurring;
+      c.recurrence = rec;
+      c.nextRunAt = first;
+      c.scheduledAt = null;
+      c.sentByUserId = user.id;
+      return this.repo.save(c);
+    }
     const at = scheduledAt ? new Date(scheduledAt) : null;
     if (at && isNaN(at.getTime())) throw bad('invalid date');
     c.sentByUserId = user.id;
@@ -402,9 +429,14 @@ export class CampaignsService {
 
   async cancel(id: number) {
     const c = await this.get(id);
-    if (![CampaignStatus.Scheduled, CampaignStatus.Sending].includes(c.status))
+    if (
+      ![CampaignStatus.Scheduled, CampaignStatus.Sending, CampaignStatus.Recurring].includes(
+        c.status,
+      )
+    )
       throw bad('campaign is not scheduled or sending');
     c.status = CampaignStatus.Cancelled;
+    c.nextRunAt = null;
     c.finishedAt = new Date();
     await this.repo.save(c);
     await this.deliveries.update(
@@ -431,6 +463,7 @@ export class CampaignsService {
         `UPDATE campaigns SET status = 'sending', "startedAt" = now(), updated = now()
           WHERE status = 'scheduled' AND "scheduledAt" <= now()`,
       );
+      await this.fireRecurring();
       // Entregas presas (réplica caiu a meio): não reenviar, marcar como falhadas
       await this.dataSource.query(
         `UPDATE campaign_deliveries SET status = 'failed', error = 'interrompido', updated = now()
@@ -446,6 +479,56 @@ export class CampaignsService {
         this.logger.error(`Campaign tick: ${e?.message}`);
     } finally {
       this.ticking = false;
+    }
+  }
+
+  /**
+   * Campanhas que se repetem e chegaram à hora: cada execução é uma campanha filha
+   * (cópia do conteúdo) que segue o envio normal. Só uma réplica avança cada execução.
+   */
+  private async fireRecurring() {
+    const due: any[] = await this.dataSource.query(
+      `SELECT id, "nextRunAt" FROM campaigns WHERE status = 'recurring' AND "nextRunAt" <= now()`,
+    );
+    for (const row of due) {
+      const c = await this.repo.findOne({ where: { id: row.id } });
+      if (!c?.recurrence) continue;
+      // Saltar execuções perdidas (API parada): a próxima é sempre depois de agora
+      const next = nextRun(c.recurrence, new Date());
+      const res: any = await this.dataSource.query(
+        `UPDATE campaigns
+            SET "nextRunAt" = $2,
+                status = CASE WHEN $2::timestamptz IS NULL THEN 'sent' ELSE status END,
+                "finishedAt" = CASE WHEN $2::timestamptz IS NULL THEN now() ELSE "finishedAt" END,
+                updated = now()
+          WHERE id = $1 AND status = 'recurring' AND "nextRunAt" = $3
+          RETURNING id`,
+        [c.id, next, row.nextRunAt],
+      );
+      const won = Array.isArray(res?.[0]) ? res[0] : res;
+      if (!Array.isArray(won) || !won.length) continue;
+      const stamp = new Date(Date.now() + 3600_000).toISOString().slice(0, 16).replace('T', ' ');
+      const child = await this.repo.save(
+        this.repo.create({
+          name: `${c.name} · ${stamp.slice(8, 10)}/${stamp.slice(5, 7)} ${stamp.slice(11)}`.slice(0, 160),
+          kind: c.kind,
+          channels: c.channels,
+          audience: c.audience,
+          pushTitle: c.pushTitle,
+          pushBody: c.pushBody,
+          pushImageUrl: c.pushImageUrl,
+          link: c.link,
+          emailSubject: c.emailSubject,
+          emailPreheader: c.emailPreheader,
+          emailHtml: c.emailHtml,
+          status: CampaignStatus.Sending,
+          startedAt: new Date(),
+          parentId: c.id,
+          createdByUserId: c.createdByUserId,
+          sentByUserId: c.sentByUserId,
+        }),
+      );
+      this.logger.log(`Recurring campaign ${c.id}: run ${child.id}`);
     }
   }
 
@@ -531,6 +614,24 @@ export class CampaignsService {
         rows.push({ ...base, channel: CampaignChannel.Inbox });
       if (c.channels.includes(CampaignChannel.Email) && r.email && r.emailOk)
         rows.push({ ...base, channel: CampaignChannel.Email });
+    }
+    // Limite de frequência (não se aplica a mensagens diretas): quem já recebeu
+    // um email/push de outra campanha nas últimas horas fica como "saltado"
+    if (c.kind !== CampaignKind.Direct && rows.length) {
+      const recent: any[] = await this.dataSource.query(
+        `SELECT DISTINCT channel, "recipientKey" FROM campaign_deliveries
+          WHERE "campaignId" <> $1 AND channel IN ('email', 'push')
+            AND status IN ('sent', 'delivered', 'opened', 'clicked')
+            AND "sentAt" > now() - ${FREQUENCY_CAP}`,
+        [c.id],
+      );
+      const capped = new Set(recent.map((r) => `${r.channel}|${r.recipientKey}`));
+      for (const r of rows) {
+        if (capped.has(`${r.channel}|${r.recipientKey}`)) {
+          r.status = DeliveryStatus.Skipped;
+          r.error = 'limite diário de marketing';
+        }
+      }
     }
     for (let i = 0; i < rows.length; i += 1000) {
       await this.deliveries
@@ -710,14 +811,23 @@ export class CampaignsService {
 
   // ---------- Resultados ----------
 
-  async statsFor(ids: number[]) {
+  /** Totais por canal e estado. Com rollup, uma campanha que se repete soma as execuções */
+  async statsFor(ids: number[], rollup = false) {
     if (!ids.length) return {} as Record<number, any>;
-    const rows: any[] = await this.dataSource.query(
-      `SELECT "campaignId" AS id, channel, status, COUNT(*)::int AS n
-         FROM campaign_deliveries WHERE "campaignId" = ANY($1::int[])
-        GROUP BY 1, 2, 3`,
-      [ids],
-    );
+    const rows: any[] = rollup
+      ? await this.dataSource.query(
+          `SELECT COALESCE(c."parentId", c.id) AS id, d.channel, d.status, COUNT(*)::int AS n
+             FROM campaign_deliveries d JOIN campaigns c ON c.id = d."campaignId"
+            WHERE c.id = ANY($1::int[]) OR c."parentId" = ANY($1::int[])
+            GROUP BY 1, 2, 3`,
+          [ids],
+        )
+      : await this.dataSource.query(
+          `SELECT "campaignId" AS id, channel, status, COUNT(*)::int AS n
+             FROM campaign_deliveries WHERE "campaignId" = ANY($1::int[])
+            GROUP BY 1, 2, 3`,
+          [ids],
+        );
     const out: Record<number, Record<string, Record<string, number>>> = {};
     for (const r of rows) {
       out[r.id] = out[r.id] || {};
@@ -729,14 +839,34 @@ export class CampaignsService {
 
   async stats(id: number) {
     const c = await this.get(id);
-    const byChannel = (await this.statsFor([id]))[id] || {};
+    const byChannel = (await this.statsFor([id], !c.parentId))[id] || {};
     const failures: any[] = await this.dataSource.query(
       `SELECT channel, email, error, COUNT(*)::int AS n FROM campaign_deliveries
-        WHERE "campaignId" = $1 AND status IN ('failed', 'bounced', 'complained')
+        WHERE "campaignId" IN (SELECT id FROM campaigns WHERE id = $1 OR "parentId" = $1)
+          AND status IN ('failed', 'bounced', 'complained')
         GROUP BY 1, 2, 3 ORDER BY n DESC LIMIT 20`,
       [id],
     );
-    return { campaign: c, byChannel, failures };
+    // Execuções de uma campanha que se repete (as mais recentes primeiro)
+    const runs = await this.repo.find({
+      where: { parentId: id },
+      order: { created: 'DESC' },
+      take: 60,
+    });
+    const runStats = await this.statsFor(runs.map((r) => r.id));
+    return {
+      campaign: c,
+      byChannel,
+      failures,
+      runs: runs.map((r) => ({
+        id: r.id,
+        name: r.name,
+        status: r.status,
+        startedAt: r.startedAt,
+        finishedAt: r.finishedAt,
+        stats: runStats[r.id] || {},
+      })),
+    };
   }
 
   // ---------- Webhook e cancelamento da subscrição ----------

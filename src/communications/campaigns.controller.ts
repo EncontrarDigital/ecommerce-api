@@ -88,7 +88,7 @@ export class CampaignsController {
     @Body() body: SendCampaignDto,
     @ReqUser() user: User,
   ) {
-    return this.campaigns.send(id, user, body?.scheduledAt);
+    return this.campaigns.send(id, user, body?.scheduledAt, body?.recurrence);
   }
 
   @Post(':id/cancel')

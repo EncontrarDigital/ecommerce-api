@@ -5,10 +5,13 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
+import { CampaignRecurrence } from '../recurrence';
 
 export enum CampaignStatus {
   Draft = 'draft',
   Scheduled = 'scheduled',
+  /** Repete-se: cada execução cria uma campanha filha */
+  Recurring = 'recurring',
   Sending = 'sending',
   Sent = 'sent',
   Cancelled = 'cancelled',
@@ -108,6 +111,16 @@ export class Campaign {
 
   @Column({ type: 'timestamptz', nullable: true, select: false })
   lockedUntil?: Date | null;
+
+  @Column({ type: 'jsonb', nullable: true })
+  recurrence?: CampaignRecurrence | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  nextRunAt?: Date | null;
+
+  /** Campanha que se repete e que deu origem a esta execução */
+  @Column({ type: 'int', nullable: true })
+  parentId?: number | null;
 
   @Column({ type: 'int', nullable: true })
   createdByUserId?: number | null;

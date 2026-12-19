@@ -90,6 +90,11 @@ export class SendCampaignDto {
   @IsOptional()
   @IsDateString()
   scheduledAt?: string | null;
+
+  /** Repetir: { freq, time, weekday?, monthday?, until? } — validado no serviço */
+  @IsOptional()
+  @IsObject()
+  recurrence?: Record<string, any> | null;
 }
 
 export class AudiencePreviewDto {
@@ -111,6 +116,12 @@ export class CampaignListQueryDto {
   @IsOptional()
   @IsString()
   q?: string;
+
+  /** Execuções de uma campanha que se repete */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  parentId?: number;
 
   @IsOptional()
   @Type(() => Number)
