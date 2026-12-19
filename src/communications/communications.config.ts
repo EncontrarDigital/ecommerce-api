@@ -5,11 +5,6 @@ export interface CommunicationsConfig {
   resendApiUrl: string;
   /** Segredo do webhook do Resend (whsec_...). Sem ele, o webhook recusa tudo */
   resendWebhookSecret?: string;
-  /**
-   * Só no staging: domínios para onde se pode enviar (ex.: "encontrarshopping.com").
-   * Vazio = sem restrição (produção).
-   */
-  allowedRecipientDomains: string[];
 }
 
 export const COMMUNICATIONS_CONFIG = 'COMMUNICATIONS_CONFIG';
@@ -23,8 +18,4 @@ export const communicationsConfigFactory = (
     '',
   ),
   resendWebhookSecret: env.RESEND_WEBHOOK_SECRET || undefined,
-  allowedRecipientDomains: (env.COMMUNICATIONS_ALLOWED_RECIPIENT_DOMAINS || '')
-    .split(',')
-    .map((d) => d.trim().toLowerCase())
-    .filter(Boolean),
 });

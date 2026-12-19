@@ -159,11 +159,20 @@ describe('EmailsService', () => {
       }),
     };
     const contacts: any = { markUnsubscribed: jest.fn() };
-    const config = {
-      ...communicationsConfigFactory({}),
-      allowedRecipientDomains: opts.domains || [],
+    const config = communicationsConfigFactory({});
+    const settings: any = {
+      findSettingByName: jest.fn(async () => ({
+        value: (opts.domains || []).join(', '),
+      })),
     };
-    const service = new EmailsService(repo, config, resend, senders, contacts);
+    const service = new EmailsService(
+      repo,
+      config,
+      resend,
+      senders,
+      contacts,
+      settings,
+    );
     return { service, repo, resend, contacts };
   }
 

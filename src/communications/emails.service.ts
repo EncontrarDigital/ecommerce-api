@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Brackets, Repository } from 'typeorm';
+import { SettingsService } from '../settings/settings.service';
 import { User } from '../users/models/user.entity';
 import {
   COMMUNICATIONS_CONFIG,
@@ -29,6 +30,10 @@ import {
 } from './recipients';
 import { ResendClient } from './resend.client';
 import { SendersService } from './senders.service';
+
+/** Definição (tabela settings) com os domínios para onde se pode enviar; usada no staging */
+export const ALLOWED_DOMAINS_SETTING =
+  'Comunicação: só enviar email para estes domínios';
 
 /** Email avulso: correspondência direta, não é campanha (sem limite de marketing nem "cancelar subscrição") */
 export const MAX_DIRECT_RECIPIENTS = 50;
@@ -78,7 +83,19 @@ export class EmailsService {
     private readonly resend: ResendClient,
     private readonly senders: SendersService,
     private readonly contacts: ContactsService,
+    private readonly settings: SettingsService,
   ) {}
+
+  /** Domínios permitidos (definição no admin). Vazio = sem restrição */
+  async allowedRecipientDomains(): Promise<string[]> {
+    const setting = await this.settings
+      .findSettingByName(ALLOWED_DOMAINS_SETTING)
+      .catch(() => null);
+    return (setting?.value || '')
+      .split(',')
+      .map((d) => d.trim().toLowerCase().replace(/^@/, ''))
+      .filter(Boolean);
+  }
 
   async send(
     dto: SendEmailDto,
@@ -103,7 +120,10 @@ export class EmailsService {
     const invalid = invalidRecipients(all);
     if (invalid.length)
       throw new BadRequestException([`invalid email: ${invalid.join(', ')}`]);
-    const blocked = blockedRecipients(all, this.config.allowedRecipientDomains);
+    const blocked = blockedRecipients(
+      all,
+      await this.allowedRecipientDomains(),
+    );
     if (blocked.length) {
       throw new BadRequestException([
         `recipient not allowed in this environment: ${blocked.join(', ')}`,

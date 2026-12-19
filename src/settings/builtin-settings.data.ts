@@ -54,4 +54,12 @@ export const BUILTIN_SETTINGS: SettingCreateDto[] = [
     type: SettingType.Number,
     defaultValue: '22',
   },
+  {
+    builtin: true,
+    name: 'Comunicação: só enviar email para estes domínios',
+    description:
+      'Domínios separados por vírgula (ex.: encontrarshopping.com). Vazio = sem restrição. No staging, deixar só o domínio da equipa para nenhum email sair para fora por engano.',
+    type: SettingType.String,
+    defaultValue: '',
+  },
 ];
