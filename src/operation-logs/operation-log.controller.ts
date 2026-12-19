@@ -4,6 +4,7 @@ import { ApiTags, ApiOkResponse, ApiNotFoundResponse, ApiOperation, ApiBearerAut
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Role } from '../users/models/role.enum';
 import { UsersService } from '../users/users.service';
+import { PresenceService } from '../presence/presence.service';
 
 @ApiTags('operation-logs')
 @ApiBearerAuth()
@@ -12,7 +13,16 @@ export class OperationLogController {
   constructor(
     private readonly logsService: OperationLogsService,
     private readonly usersService: UsersService,
+    private readonly presence: PresenceService,
   ) {}
+
+  @Roles(Role.Admin)
+  @Get('users/online')
+  @ApiOperation({ summary: 'IDs of users online now (socket connected to the admin or store panel)' })
+  @ApiOkResponse({ description: '{ userIds: number[] }' })
+  async getOnlineUsers() {
+    return { userIds: await this.presence.onlineUserIds() };
+  }
 
   @Roles(Role.Admin)
   @Get()

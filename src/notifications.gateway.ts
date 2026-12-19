@@ -8,11 +8,12 @@ import {
     SubscribeMessage,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { UsersService } from './users/users.service';
 import { REDIS_CLIENT } from './redis/redis.constants';
 import { Role } from './users/models/role.enum';
+import { PresenceService, PRESENCE_HEARTBEAT_MS } from './presence/presence.service';
 import * as cookie from 'cookie';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const signature = require('cookie-signature');
@@ -52,24 +53,26 @@ const ROLE_ROOMS = [Role.Admin, Role.Manager, Role.Sales] as string[];
     perMessageDeflate: false, // Desabilitar compressão
 })
 export class NotificationsGateway
-    implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
+    implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, OnModuleDestroy {
     @WebSocketServer()
     server: Server;
 
     private clients: Map<number, string> = new Map(); // userId -> socket.id
     private userEmails: Map<number, string> = new Map(); // userId -> email
+    private heartbeat?: NodeJS.Timeout;
 
     constructor(
         private usersService: UsersService,
         private configService: ConfigService,
         @Inject(REDIS_CLIENT) private readonly redis: any,
+        private readonly presence: PresenceService,
     ) {}
 
     /**
      * Identifica o utilizador pela sessão do browser (cookie *.sid assinado + sessão no Redis),
      * em vez de confiar no userId enviado pelo cliente.
      */
-    private async userFromSession(client: Socket): Promise<{ id: number; email: string; role: string } | null> {
+    private async userFromSession(client: Socket): Promise<{ id: number; email: string; role: string; sid: string } | null> {
         try {
             const raw = client.handshake.headers.cookie;
             if (!raw) return null;
@@ -89,7 +92,7 @@ export class NotificationsGateway
                 if (!userId) continue;
                 const user = await this.usersService.findUserToSession(userId);
                 if (user && user.role !== Role.Disabled) {
-                    return { id: user.id, email: user.email, role: user.role };
+                    return { id: user.id, email: user.email, role: user.role, sid };
                 }
             }
         } catch (e) {
@@ -101,6 +104,30 @@ export class NotificationsGateway
     afterInit(server: Server) {
         console.log('🚀 WebSocket server initialized for notifications');
         console.log('📡 Transport: polling only (optimized for Railway)');
+        // Presença (bolinha "online" no admin): renova os sockets desta réplica; quem saiu da sessão deixa de contar.
+        this.heartbeat = setInterval(() => void this.refreshPresence(), PRESENCE_HEARTBEAT_MS);
+    }
+
+    onModuleDestroy() {
+        if (this.heartbeat) clearInterval(this.heartbeat);
+    }
+
+    private async refreshPresence() {
+        try {
+            const alive: { userId: number; socketId: string }[] = [];
+            for (const socket of this.server.sockets.sockets.values()) {
+                const user = socket.data?.user;
+                if (!user) continue;
+                if (await this.presence.sessionExists(user.sid)) {
+                    alive.push({ userId: user.id, socketId: socket.id });
+                } else {
+                    await this.presence.remove(user.id, socket.id);
+                }
+            }
+            await this.presence.touch(alive);
+        } catch (e) {
+            console.error('Presence refresh error:', e?.message);
+        }
     }
 
     async handleConnection(client: Socket) {
@@ -111,6 +138,7 @@ export class NotificationsGateway
             return;
         }
         client.data.user = user;
+        await this.presence.touch([{ userId: user.id, socketId: client.id }]);
         this.clients.set(user.id, client.id);
         this.userEmails.set(user.id, user.email);
         if (ROLE_ROOMS.includes(user.role)) {
@@ -120,6 +148,8 @@ export class NotificationsGateway
     }
 
     handleDisconnect(client: Socket) {
+        const user = client.data?.user;
+        if (user) void this.presence.remove(user.id, client.id);
         const userId = [...this.clients.entries()].find(([, id]) => id === client.id)?.[0];
         if (userId) {
             const userEmail = this.userEmails.get(userId) || `user-${userId}`;
