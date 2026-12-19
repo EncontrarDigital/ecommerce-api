@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { FcmService } from '../notifications/fcm.service';
+import { Notification } from '../notifications/models/notification.entity';
 import { SettingsModule } from '../settings/settings.module';
 import { User } from '../users/models/user.entity';
 import {
@@ -10,7 +12,14 @@ import {
   CommunicationsController,
   ResendWebhookController,
 } from './communications.controller';
+import {
+  CampaignsController,
+  UnsubscribeController,
+} from './campaigns.controller';
+import { CampaignsService } from './campaigns.service';
 import { ContactsService } from './contacts.service';
+import { CampaignDelivery } from './models/campaign-delivery.entity';
+import { Campaign } from './models/campaign.entity';
 import { EmailsService } from './emails.service';
 import { CommunicationEmail } from './models/communication-email.entity';
 import { MarketingContact } from './models/marketing-contact.entity';
@@ -25,6 +34,9 @@ import { SendersService } from './senders.service';
       SenderIdentity,
       MarketingContact,
       CommunicationEmail,
+      Campaign,
+      CampaignDelivery,
+      Notification,
       User,
     ]),
     SettingsModule,
@@ -39,8 +51,15 @@ import { SendersService } from './senders.service';
     ContactsService,
     EmailsService,
     RecipientsSearchService,
+    FcmService,
+    CampaignsService,
   ],
-  controllers: [CommunicationsController, ResendWebhookController],
+  controllers: [
+    CommunicationsController,
+    CampaignsController,
+    UnsubscribeController,
+    ResendWebhookController,
+  ],
   exports: [ResendClient, ContactsService],
 })
 export class CommunicationsModule {}

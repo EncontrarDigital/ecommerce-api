@@ -24,6 +24,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { ReqUser } from '../auth/decorators/user.decorator';
 import { Role } from '../users/models/role.enum';
 import { User } from '../users/models/user.entity';
+import { CampaignsService } from './campaigns.service';
 import { ContactsService } from './contacts.service';
 import {
   ContactDto,
@@ -123,6 +124,7 @@ export class CommunicationsController {
   }
 
   @Get('recipients')
+  @Roles(Role.Admin, Role.Manager)
   searchRecipients(@Query('q') q: string) {
     return this.recipients.search(q);
   }
@@ -135,6 +137,7 @@ export class CommunicationsController {
   }
 
   @Get('contacts/tags')
+  @Roles(Role.Admin, Role.Manager)
   contactTags() {
     return this.contacts.tags();
   }
@@ -170,6 +173,7 @@ export class ResendWebhookController {
   constructor(
     private readonly resend: ResendClient,
     private readonly emails: EmailsService,
+    private readonly campaigns: CampaignsService,
   ) {}
 
   /** Eventos do Resend (entregue, aberto, clique, devolvido, queixa). Assinatura inválida → 401 */
@@ -184,9 +188,9 @@ export class ResendWebhookController {
     if (!this.resend.verifyWebhook(req.rawBody, { id, timestamp, signature })) {
       throw new UnauthorizedException(['invalid signature']);
     }
-    await this.emails.applyEvent(
-      JSON.parse((req.rawBody as Buffer).toString('utf8')),
-    );
+    const event = JSON.parse((req.rawBody as Buffer).toString('utf8'));
+    await this.emails.applyEvent(event);
+    await this.campaigns.applyEmailEvent(event);
     return { received: true };
   }
 }

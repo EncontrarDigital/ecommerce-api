@@ -56,6 +56,15 @@ export class SendersService {
     dto: UpdateSenderIdentityDto,
   ): Promise<SenderIdentity> {
     const sender = await this.get(id);
+    if (dto.email !== undefined) {
+      // O histórico guarda o endereço de cada envio, por isso pode mudar
+      const email = dto.email.trim().toLowerCase();
+      const other = await this.repo.findOne({ where: { email } });
+      if (other && other.id !== sender.id) {
+        throw new ConflictException(['sender already exists']);
+      }
+      sender.email = email;
+    }
     if (dto.displayName !== undefined)
       sender.displayName = dto.displayName.trim();
     if (dto.replyTo !== undefined)
