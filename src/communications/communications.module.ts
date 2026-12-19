@@ -27,6 +27,7 @@ import { SendersService } from './senders.service';
       CommunicationEmail,
       User,
     ]),
+    SettingsModule,
   ],
   providers: [
     {
