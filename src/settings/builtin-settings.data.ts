@@ -62,4 +62,12 @@ export const BUILTIN_SETTINGS: SettingCreateDto[] = [
     type: SettingType.String,
     defaultValue: '',
   },
+  {
+    builtin: true,
+    name: 'Comunicação: remetente das campanhas',
+    description:
+      'Remetente dos emails de campanha, no formato Nome <email>. Tem de ser de um domínio verificado no Resend (subdomínio próprio para marketing).',
+    type: SettingType.String,
+    defaultValue: 'Encontrar Shopping <novidades@news.encontrarshopping.com>',
+  },
 ];

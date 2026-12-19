@@ -9,6 +9,8 @@ export interface RecipientSuggestion {
   email: string;
   name: string | null;
   kind: 'contact' | 'customer' | 'shop' | 'team';
+  /** Para escolher destinatários de uma campanha */
+  userId?: number;
 }
 
 /** Sugestões para os campos Para/Cc/Bcc: contactos externos e utilizadores */
@@ -63,6 +65,7 @@ export class RecipientsSearchService {
         name:
           [u.firstName, u.lastName].filter(Boolean).join(' ').trim() || null,
         kind: kindOf(u.role),
+        userId: u.id,
       })),
     ];
     const seen = new Set<string>();

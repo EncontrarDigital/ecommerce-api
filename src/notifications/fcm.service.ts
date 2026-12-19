@@ -143,6 +143,38 @@ export class FcmService {
     }
   }
 
+  /**
+   * Push de campanha para até 500 dispositivos numa só chamada.
+   * Devolve, pela ordem dos tokens, o id da mensagem ou o erro (invalid = token a desativar).
+   */
+  async sendCampaign(
+    tokens: string[],
+    push: { title: string; body: string; imageUrl?: string | null; data: Record<string, string> },
+  ): Promise<{ ok: boolean; id?: string; error?: string; invalid?: boolean }[] | null> {
+    if (!this.isInitialized || !tokens.length) return null;
+    const res = await admin.messaging().sendEachForMulticast({
+      tokens,
+      notification: {
+        title: push.title,
+        body: push.body,
+        ...(push.imageUrl ? { imageUrl: push.imageUrl } : {}),
+      },
+      data: push.data,
+      android: { priority: 'high' as const },
+      apns: push.imageUrl
+        ? { payload: { aps: { 'mutable-content': 1 } }, fcmOptions: { imageUrl: push.imageUrl } }
+        : undefined,
+    });
+    return res.responses.map((r) => ({
+      ok: r.success,
+      id: r.messageId,
+      error: r.error?.message,
+      invalid:
+        r.error?.code === 'messaging/invalid-registration-token' ||
+        r.error?.code === 'messaging/registration-token-not-registered',
+    }));
+  }
+
   isAvailable(): boolean {
     return this.isInitialized;
   }
