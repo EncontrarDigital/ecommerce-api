@@ -47,6 +47,7 @@ import { AnalyticsModule } from './analytics/analytics.module';
 import { SearchTagsModule } from './search-tags/search-tags.module';
 import { ConfigAppModule } from './config/config.module';
 import { ChatModule } from './chat/chat.module';
+import { CommunicationsModule } from './communications/communications.module';
 
 import { ShopPortalModule } from './shop-portal/shop-portal.module';
 @Module({
@@ -122,6 +123,7 @@ import { ShopPortalModule } from './shop-portal/shop-portal.module';
     AnalyticsModule,
     ConfigAppModule,
     ChatModule,
+    CommunicationsModule,
   ],
   controllers: [],
   providers: [
