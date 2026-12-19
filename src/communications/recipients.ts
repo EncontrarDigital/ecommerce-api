@@ -24,13 +24,18 @@ export function invalidRecipients(emails: string[]): string[] {
   return emails.filter((e) => !isEmail(e));
 }
 
-/** Endereços fora dos domínios permitidos (só aplicado quando a lista não está vazia, ex.: staging) */
+/** Endereços fora dos domínios ou emails permitidos (só aplicado quando a lista não está vazia, ex.: staging) */
 export function blockedRecipients(
   emails: string[],
   allowedDomains: string[],
 ): string[] {
   if (!allowedDomains.length) return [];
-  return emails.filter((e) => !allowedDomains.includes(e.split('@')[1] || ''));
+  // Cada entrada é um domínio (encontrarshopping.com) ou um email exato (pessoa@gmail.com)
+  return emails.filter(
+    (e) =>
+      !allowedDomains.includes(e) &&
+      !allowedDomains.includes(e.split('@')[1] || ''),
+  );
 }
 
 /** "Nome <email>" com o nome entre aspas quando tem caracteres especiais */

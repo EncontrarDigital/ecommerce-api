@@ -42,6 +42,12 @@ describe('recipients', () => {
         ['encontrarshopping.com'],
       ),
     ).toEqual(['b@gmail.com']);
+    expect(
+      blockedRecipients(
+        ['a@encontrarshopping.com', 'b@gmail.com', 'c@gmail.com'],
+        ['encontrarshopping.com', 'b@gmail.com'],
+      ),
+    ).toEqual(['c@gmail.com']);
   });
 
   it('formata o remetente e converte HTML em texto', () => {
