@@ -18,6 +18,7 @@ import {
   parseRecipients,
 } from './recipients';
 import { ResendClient } from './resend.client';
+import { SendersService } from './senders.service';
 
 describe('recipients', () => {
   it('separa, limpa e tira repetidos', () => {
@@ -301,5 +302,30 @@ describe('EmailsService', () => {
         data: { email_id: 'outro' },
       }),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('SendersService.update', () => {
+  const rows = [
+    { id: 1, email: 'a@encontrarshopping.com', displayName: 'A', allowedUserIds: [] },
+    { id: 2, email: 'b@encontrarshopping.com', displayName: 'B', allowedUserIds: [] },
+  ];
+  const repo: any = {
+    findOne: jest.fn(async ({ where }: any) =>
+      rows.find((r) => (where.id ? r.id === where.id : r.email === where.email)) || null,
+    ),
+    save: jest.fn(async (x: any) => x),
+  };
+  const service = new SendersService(repo);
+
+  it('muda o email do remetente', async () => {
+    const s = await service.update(1, { email: ' Geral@EncontrarShopping.com ' } as any);
+    expect(s.email).toBe('geral@encontrarshopping.com');
+  });
+
+  it('recusa um email que já é de outro remetente', async () => {
+    await expect(
+      service.update(1, { email: 'b@encontrarshopping.com' } as any),
+    ).rejects.toThrow();
   });
 });

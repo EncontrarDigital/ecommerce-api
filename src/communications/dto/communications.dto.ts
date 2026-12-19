@@ -60,6 +60,11 @@ export class SenderIdentityDto {
 
 export class UpdateSenderIdentityDto {
   @IsOptional()
+  @IsEmail()
+  @MaxLength(254)
+  email?: string;
+
+  @IsOptional()
   @IsString()
   @IsNotEmpty()
   @MaxLength(120)
