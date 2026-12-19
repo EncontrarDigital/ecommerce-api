@@ -11,9 +11,10 @@ import { MailModule } from '../mail/mail.module';
 import { OperationLogsReportController } from './operation-logs-report.controller';
 import { OperationLogController } from './operation-log.controller';
 import { RedisModule } from '../redis';
+import { PresenceModule } from '../presence/presence.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([OperationLog]), ScheduleModule, UsersModule, MailModule, RedisModule],
+  imports: [TypeOrmModule.forFeature([OperationLog]), ScheduleModule, UsersModule, MailModule, RedisModule, PresenceModule],
 
   providers: [
     OperationLogsService,
