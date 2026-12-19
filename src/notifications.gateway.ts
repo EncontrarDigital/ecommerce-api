@@ -78,8 +78,13 @@ export class NotificationsGateway
             if (!raw) return null;
             const cookies = cookie.parse(raw);
             const secret = this.configService.get<string>('session.secret', '');
-            // admin.sid / store.sid, com ou sem prefixo (ex.: stg.admin.sid no staging)
-            const names = Object.keys(cookies).filter((n) => /(^|\.)(admin|store)\.sid$/.test(n));
+            // admin.sid / store.sid, com ou sem prefixo (ex.: stg.admin.sid no staging).
+            // Em produção os dois cookies vão para .encontrarshopping.com: quem tem sessão no admin e na loja
+            // envia ambos. Escolher o do painel de onde vem o socket (mesma regra do middleware de sessão).
+            const { origin = '', referer = '' } = client.handshake.headers;
+            const isAdmin = origin.includes('admin') || referer.includes('admin') || referer.includes('5000');
+            const kind = isAdmin ? 'admin' : 'store';
+            const names = Object.keys(cookies).filter((n) => new RegExp(`(^|\\.)${kind}\\.sid$`).test(n));
             for (const name of names) {
                 const value = cookies[name];
                 if (!value?.startsWith('s:')) continue;
