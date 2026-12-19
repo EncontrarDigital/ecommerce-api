@@ -574,7 +574,8 @@ export class CampaignsService {
     if (!ids.length) return;
     await this.dataSource.query(
       `UPDATE campaign_deliveries
-          SET status = $2, error = $3, "sentAt" = CASE WHEN $2 = 'sent' THEN now() ELSE "sentAt" END, updated = now()
+          SET status = $2::varchar, error = $3::text,
+              "sentAt" = CASE WHEN $2::varchar = 'sent' THEN now() ELSE "sentAt" END, updated = now()
         WHERE id = ANY($1::bigint[])`,
       [ids, status, extra.error ?? null],
     );
