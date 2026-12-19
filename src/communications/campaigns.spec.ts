@@ -104,3 +104,34 @@ describe('CampaignsService', () => {
     ).toThrow();
   });
 });
+
+import { nextRun, normalizeRecurrence } from './recurrence';
+
+describe('repetição (hora de Luanda, UTC+1)', () => {
+  const at = (iso: string) => new Date(iso);
+
+  it('diário: hoje se ainda não passou, senão amanhã', () => {
+    const r = normalizeRecurrence({ freq: 'daily', time: '10:00' });
+    // 08:00 Luanda = 07:00Z → hoje às 10:00 Luanda = 09:00Z
+    expect(nextRun(r, at('2026-12-19T07:00:00Z'))!.toISOString()).toBe('2026-12-19T09:00:00.000Z');
+    expect(nextRun(r, at('2026-12-19T09:00:00Z'))!.toISOString()).toBe('2026-12-20T09:00:00.000Z');
+  });
+
+  it('semanal no dia da semana certo', () => {
+    // 19/12/2026 é sábado; sexta (5) às 21:00 → 25/12 20:00Z
+    const r = normalizeRecurrence({ freq: 'weekly', time: '21:00', weekday: 5 });
+    expect(nextRun(r, at('2026-12-19T12:00:00Z'))!.toISOString()).toBe('2026-12-25T20:00:00.000Z');
+  });
+
+  it('mensal e data de fim', () => {
+    const r = normalizeRecurrence({ freq: 'monthly', time: '09:30', monthday: 5, until: '2027-01-31' });
+    expect(nextRun(r, at('2026-12-19T12:00:00Z'))!.toISOString()).toBe('2027-01-05T08:30:00.000Z');
+    expect(nextRun(r, at('2027-01-06T00:00:00Z'))).toBeNull();
+  });
+
+  it('recusa valores inválidos', () => {
+    expect(() => normalizeRecurrence({ freq: 'hourly', time: '10:00' })).toThrow();
+    expect(() => normalizeRecurrence({ freq: 'daily', time: '25:00' })).toThrow();
+    expect(() => normalizeRecurrence({ freq: 'monthly', time: '10:00', monthday: 31 })).toThrow();
+  });
+});
