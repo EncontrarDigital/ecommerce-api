@@ -1,3 +1,4 @@
+import { SuperAdminOnly } from '../super-admin/super-admin.guard';
 import {
   Body,
   Controller,
@@ -35,6 +36,8 @@ import {
 @ApiTags('communications')
 @Controller('communications/campaigns')
 @Roles(Role.Admin, Role.Manager)
+// por agora só o super admin; os outros recebem 404
+@SuperAdminOnly()
 export class CampaignsController {
   constructor(private readonly campaigns: CampaignsService) {}
 
