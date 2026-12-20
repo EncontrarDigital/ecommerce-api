@@ -51,6 +51,7 @@ export class CustomersOverviewService {
   async list(): Promise<CustomerSummary[]> {
     const rows = await this.db.query(`${ORDER_TOTALS_CTE}
       SELECT u.id, u.email, u."firstName", u."lastName", u.registered,
+        COALESCE(u.is_blocked, false) AS "isBlocked",
         u.default_phone AS "defaultPhone", u.default_address AS "defaultAddress", u.default_city AS "defaultCity",
         COUNT(ot.id)::int AS "ordersCount",
         COALESCE(SUM(ot.total) FILTER (WHERE ot.status NOT IN ${NOT_SPENT} AND ${PAID_OR_OFFLINE}), 0)::float AS "totalSpent",
@@ -70,6 +71,7 @@ export class CustomersOverviewService {
     const hidden = includeSuperAdmin ? [] : superAdminEmails();
     return this.db.query(`
       SELECT u.id, u.email, u."firstName", u."lastName", u.registered, u.role,
+        COALESCE(u.is_blocked, false) AS "isBlocked",
         s.id AS "shopId", s."shopName",
         (SELECT MAX(l.timestamp) FROM operation_log l WHERE l."userId" = u.id AND l.action = 'log in') AS "lastLogin"
       FROM users u
@@ -82,7 +84,8 @@ export class CustomersOverviewService {
     const [user] = await this.db.query(
       `SELECT id, email, "firstName", "lastName", registered, role,
          default_phone AS "defaultPhone", default_address AS "defaultAddress", default_city AS "defaultCity",
-         profile_photo_url AS "profilePhotoUrl", COALESCE(is_deleted, false) AS "isDeleted"
+         profile_photo_url AS "profilePhotoUrl", COALESCE(is_deleted, false) AS "isDeleted",
+         COALESCE(is_blocked, false) AS "isBlocked", blocked_reason AS "blockedReason", blocked_at AS "blockedAt"
        FROM users WHERE id = $1`,
       [userId],
     );

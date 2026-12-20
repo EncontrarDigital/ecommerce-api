@@ -224,7 +224,7 @@ export class NotificationsService {
 
     // Conta desativada: não recebe notificações push.
     const target = await this.usersService.findUserToSession(userId);
-    if (!target || target.role === Role.Disabled) {
+    if (!target || target.role === Role.Disabled || target.isBlocked) {
       return;
     }
 

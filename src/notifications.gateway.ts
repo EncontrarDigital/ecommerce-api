@@ -96,7 +96,7 @@ export class NotificationsGateway
                 const userId = data ? Number(JSON.parse(data)?.passport?.user) : NaN;
                 if (!userId) continue;
                 const user = await this.usersService.findUserToSession(userId);
-                if (user && user.role !== Role.Disabled) {
+                if (user && user.role !== Role.Disabled && !user.isBlocked) {
                     return { id: user.id, email: user.email, role: user.role, sid };
                 }
             }

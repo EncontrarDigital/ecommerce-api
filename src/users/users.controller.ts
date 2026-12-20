@@ -16,6 +16,8 @@ import { Role } from './models/role.enum';
 import { User } from './models/user.entity';
 import { SessionAuthGuard } from '../auth/guards/session-auth.guard';
 import { UserUpdateDto } from './dto/user-update.dto';
+import { UserBlockDto } from './dto/user-block.dto';
+import { BadRequestException } from '@nestjs/common';
 import { ReqUser } from '../auth/decorators/user.decorator';
 import { isSuperAdmin, isSuperAdminEmail } from '../super-admin/super-admin';
 import { NotFoundException as HiddenUser } from '@nestjs/common';
@@ -124,6 +126,24 @@ export class UsersController {
   ): Promise<User> {
     await this.assertVisible(id, viewer);
     return await this.usersService.updateUser(id, update);
+  }
+
+  /** Bloquear / desbloquear a conta: não entra no site, nas apps nem no admin, e as sessões abertas caem. */
+  @Roles(Role.Admin)
+  @Patch('/:id/block')
+  @ApiOkResponse({ type: User, description: 'Estado de bloqueio atualizado' })
+  @ApiNotFoundResponse({ description: 'User not found' })
+  async setBlocked(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: UserBlockDto,
+    @ReqUser() viewer?: User,
+  ): Promise<User> {
+    await this.assertVisible(id, viewer);
+    if (body.blocked && viewer && viewer.id === id) {
+      throw new BadRequestException(['Não pode bloquear a sua própria conta']);
+    }
+    const { user } = await this.usersService.setBlocked(id, body.blocked, viewer?.id ?? null, body.reason);
+    return user;
   }
 
   @Roles(Role.Admin)

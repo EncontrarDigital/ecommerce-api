@@ -1,3 +1,4 @@
+import { AccountBlockedException } from './account-blocked.exception';
 import { isSuperAdmin } from '../super-admin/super-admin';
 import {
   Body,
@@ -146,6 +147,9 @@ export class AuthController {
       const user = await this.authService.googleLogin(idToken);
       if ((user as any)?.role === Role.Disabled) {
         return res.status(401).json({ message: 'Account disabled' });
+      }
+      if ((user as any)?.isBlocked) {
+        return res.status(403).json(new AccountBlockedException().getResponse());
       }
       req.login(user, (err) => {
         if (err) {
