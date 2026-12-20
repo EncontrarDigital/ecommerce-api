@@ -7,6 +7,7 @@ import { Role } from '../users/models/role.enum';
 import { User } from '../users/models/user.entity';
 import { PlatformStatus } from './platform-status';
 import { PlatformStatusService } from './platform-status.service';
+import { SuperAdminOnly } from '../super-admin/super-admin.guard';
 
 @ApiTags('platform')
 @Controller('platform')
@@ -23,7 +24,8 @@ export class PlatformStatusController {
 
   /** Admin: estado completo, incluindo avisos inativos ou agendados. */
   @Get('status/admin')
-  @Roles(Role.Admin, Role.Manager)
+  @Roles(Role.Admin)
+  @SuperAdminOnly()
   @ApiUnauthorizedResponse({ description: 'User not logged in' })
   @ApiForbiddenResponse({ description: 'User not authorized' })
   async getAdminStatus(): Promise<PlatformStatus> {
@@ -32,6 +34,7 @@ export class PlatformStatusController {
 
   @Put('status')
   @Roles(Role.Admin)
+  @SuperAdminOnly()
   @ApiUnauthorizedResponse({ description: 'User not logged in' })
   @ApiForbiddenResponse({ description: 'User not authorized' })
   async saveStatus(@Body() body: Record<string, unknown>, @ReqUser() user?: User): Promise<PlatformStatus> {
