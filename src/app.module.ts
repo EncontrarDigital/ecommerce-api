@@ -23,6 +23,7 @@ import { LocalFilesModule } from './local-files/local-files.module';
 import { ServiceErrorInterceptor } from './errors/service-error.interceptor';
 import { WishlistsModule } from './wishlists/wishlists.module';
 import { SettingsModule } from './settings/settings.module';
+import { PlatformStatusModule } from './platform-status/platform-status.module';
 import { schema } from './config/configuration.schema';
 import { CatalogModule } from './catalog/catalog.module';
 import { SalesModule } from './sales/sales.module';
@@ -98,6 +99,7 @@ import { ShopPortalModule } from './shop-portal/shop-portal.module';
     AuthModule,
     UsersModule,
     SettingsModule,
+    PlatformStatusModule,
     LocalFilesModule,
     CatalogModule,
     ShopPortalModule,

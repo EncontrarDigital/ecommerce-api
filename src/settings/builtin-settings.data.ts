@@ -54,4 +54,12 @@ export const BUILTIN_SETTINGS: SettingCreateDto[] = [
     type: SettingType.Number,
     defaultValue: '22',
   },
+  {
+    builtin: true,
+    name: 'Plataforma: estado (centro de controlo)',
+    description:
+      'Manutenção, avisos e versão mínima das apps (JSON). Editar na página "Estado da plataforma" do admin.',
+    type: SettingType.String,
+    defaultValue: '{}',
+  },
 ];
