@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { SettingsService } from '../settings/settings.service';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { mediaUrl } from './media-url';
 import { FileDTO } from './upload.dto';
 import sharp from 'sharp';
 import { ConfigService } from '@nestjs/config';
@@ -135,9 +136,7 @@ export class LocalFilesService {
 
   /** URL pública de um ficheiro do bucket (o bucket de uploads é público) */
   publicUrl(path?: string | null): string | null {
-    if (!path) return null;
-    const base = (this.configService.get<string>('supabase.url') || '').replace(/\/+$/, '');
-    return `${base}/storage/v1/object/public/${this.getBucket()}/${path.split('/').map(encodeURIComponent).join('/')}`;
+    return mediaUrl(path);
   }
 
   /**

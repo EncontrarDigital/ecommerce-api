@@ -1,4 +1,7 @@
 import {
+  AfterInsert,
+  AfterLoad,
+  AfterUpdate,
   Column,
   Entity,
   JoinTable,
@@ -7,6 +10,7 @@ import {
   OneToMany,
   PrimaryGeneratedColumn,
 } from 'typeorm';
+import { mediaUrl } from '../../../local-files/media-url';
 import { Product } from '../../products/models/product.entity';
 import { CategoryGroup } from './category-group.entity';
 import { CategoryPhoto } from '../category-photos/models/category-photo.entity';
@@ -37,6 +41,16 @@ export class Category {
   /** Imagem da categoria usada pelo website e pelas apps (caminho no bucket do Supabase, ex.: categories/123-home_items.png) */
   @Column({ name: 'icon_path', type: 'varchar', length: 255, nullable: true })
   icon_path?: string | null;
+
+  /** Endereço completo da imagem da categoria (não é coluna) */
+  iconUrl?: string | null;
+
+  @AfterLoad()
+  @AfterInsert()
+  @AfterUpdate()
+  setMediaUrls() {
+    this.iconUrl = mediaUrl(this.icon_path);
+  }
 
   @Column({ type: 'double precision', default: 0 })
   service_fee: number;
