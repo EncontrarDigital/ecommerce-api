@@ -1,3 +1,4 @@
+import { superAdminEmails } from '../super-admin/super-admin';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
@@ -65,15 +66,16 @@ export class CustomersOverviewService {
   }
 
   /** Equipa (não clientes) com a loja associada e o último login (registo de sessões). */
-  async team() {
+  async team(includeSuperAdmin = false) {
+    const hidden = includeSuperAdmin ? [] : superAdminEmails();
     return this.db.query(`
       SELECT u.id, u.email, u."firstName", u."lastName", u.registered, u.role,
         s.id AS "shopId", s."shopName",
         (SELECT MAX(l.timestamp) FROM operation_log l WHERE l."userId" = u.id AND l.action = 'log in') AS "lastLogin"
       FROM users u
       LEFT JOIN LATERAL (SELECT id, "shopName" FROM shops WHERE "userId" = u.id ORDER BY updated DESC LIMIT 1) s ON true
-      WHERE u.role <> 'customer'
-      ORDER BY u.role, u."firstName"`);
+      WHERE u.role <> 'customer' AND NOT (LOWER(u.email) = ANY($1))
+      ORDER BY u.role, u."firstName"`, [hidden]);
   }
 
   async detail(userId: number) {

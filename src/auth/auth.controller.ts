@@ -1,3 +1,4 @@
+import { isSuperAdmin } from '../super-admin/super-admin';
 import {
   Body,
   ClassSerializerInterceptor,
@@ -104,7 +105,9 @@ export class AuthController {
         if (err) return reject(err);
         // Início da sessão: base da duração máxima das sessões do admin
         (req.session as any).loginAt = Date.now();
-        resolve(req.user as User);
+        const u = req.user as User;
+        // só o próprio super admin recebe a marca (o admin mostra-lhe os menus extra)
+        resolve(isSuperAdmin(u) ? ({ ...u, superAdmin: true } as User) : u);
       });
     });
   }
