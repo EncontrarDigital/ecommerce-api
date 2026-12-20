@@ -1,10 +1,14 @@
 import {
+  AfterInsert,
+  AfterLoad,
+  AfterUpdate,
   Column,
   CreateDateColumn,
   Entity,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
+import { mediaUrl } from '../../local-files/media-url';
 
 @Entity('splash_screens')
 export class SplashScreen {
@@ -19,6 +23,16 @@ export class SplashScreen {
 
   @Column({ name: 'image_url', length: 500 })
   imageUrl: string;
+
+  /** Endereço completo da imagem (não é coluna) */
+  imageSrc?: string | null;
+
+  @AfterLoad()
+  @AfterInsert()
+  @AfterUpdate()
+  setMediaUrls() {
+    this.imageSrc = mediaUrl(this.imageUrl);
+  }
 
   @Column({ default: 0 })
   order: number;

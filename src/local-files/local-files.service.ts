@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { SettingsService } from '../settings/settings.service';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { mediaUrl } from './media-url';
 import { FileDTO } from './upload.dto';
 import sharp from 'sharp';
 import { ConfigService } from '@nestjs/config';
@@ -35,7 +36,17 @@ export class LocalFilesService {
     return false;
   }
 
+  /** Enquanto o armazenamento recusar por quota/bloqueio, não insistir (evita 3 s de espera por imagem). */
+  private storageBlockedUntil = 0;
+
+  private isStorageBlocked(error: any): boolean {
+    const status = Number(error?.status ?? error?.statusCode ?? error?.originalError?.status);
+    const msg = String(error?.message ?? '').toLowerCase();
+    return status === 402 || (status === 403 && msg.includes("quota")) || /quota|restrict|exceed/.test(msg);
+  }
+
   async getPhoto(path: string): Promise<Blob | null> {
+    if (Date.now() < this.storageBlockedUntil) return null;
     const maxRetries = 3;
     let lastError: any;
 
@@ -52,6 +63,14 @@ export class LocalFilesService {
           if (error.message?.toLowerCase().includes('not found') || 
               error.message?.toLowerCase().includes('404')) {
             return null; // Silent return for 404
+          }
+
+          if (this.isStorageBlocked(error)) {
+            this.storageBlockedUntil = Date.now() + 60_000;
+            if (this.shouldLog('storage-blocked')) {
+              console.warn(`Armazenamento bloqueado (${error.message}); imagens de substituição durante 60 s`);
+            }
+            return null;
           }
           
           // Only log non-404 errors if throttle allows
@@ -135,9 +154,7 @@ export class LocalFilesService {
 
   /** URL pública de um ficheiro do bucket (o bucket de uploads é público) */
   publicUrl(path?: string | null): string | null {
-    if (!path) return null;
-    const base = (this.configService.get<string>('supabase.url') || '').replace(/\/+$/, '');
-    return `${base}/storage/v1/object/public/${this.getBucket()}/${path.split('/').map(encodeURIComponent).join('/')}`;
+    return mediaUrl(path);
   }
 
   /**

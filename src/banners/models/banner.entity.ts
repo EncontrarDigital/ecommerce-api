@@ -1,10 +1,14 @@
 import {
+  AfterInsert,
+  AfterLoad,
+  AfterUpdate,
   Column,
   CreateDateColumn,
   Entity,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
+import { mediaUrl } from '../../local-files/media-url';
 
 @Entity('banners')
 export class Banner {
@@ -22,6 +26,18 @@ export class Banner {
 
   @Column({ name: 'image_url_en', length: 500, nullable: true })
   imageUrlEn: string;
+
+  /** Endereços completos das imagens (não são colunas) */
+  imageSrcPt?: string | null;
+  imageSrcEn?: string | null;
+
+  @AfterLoad()
+  @AfterInsert()
+  @AfterUpdate()
+  setMediaUrls() {
+    this.imageSrcPt = mediaUrl(this.imageUrlPt);
+    this.imageSrcEn = mediaUrl(this.imageUrlEn) ?? this.imageSrcPt;
+  }
 
   @Column({ name: 'link_url', length: 500, nullable: true })
   linkUrl: string;

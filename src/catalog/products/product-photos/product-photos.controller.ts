@@ -40,10 +40,14 @@ import { DataSource } from 'typeorm';
 import { ReqUser } from '../../../auth/decorators/user.decorator';
 import { User } from '../../../users/models/user.entity';
 import { assertCanEditProduct } from '../product-ownership';
+import { NotFoundError } from '../../../errors/not-found.error';
+import { PHOTO_PLACEHOLDER_PNG } from './photo-placeholder';
+import { Logger } from '@nestjs/common';
 
 @ApiTags('products')
 @Controller('products/:id')
 export class ProductPhotosController {
+  private readonly logger = new Logger(ProductPhotosController.name);
   constructor(private productPhotosService: ProductPhotosService, private readonly db: DataSource) { }
 
   @Get('photos/:photoId')
@@ -62,14 +66,29 @@ export class ProductPhotosController {
     // Converter string para boolean, default false
     const useThumbnail = thumbnail === 'true';
 
-    const result = await this.productPhotosService.getProductPhoto(
-      id,
-      photoId,
-      useThumbnail,
-    );
-
-    const fileBuffer = await result.arrayBuffer();
-    const byteArray = new Uint8Array(fileBuffer);
+    let byteArray: Uint8Array;
+    try {
+      const result = await this.productPhotosService.getProductPhoto(
+        id,
+        photoId,
+        useThumbnail,
+      );
+      byteArray = new Uint8Array(await result.arrayBuffer());
+    } catch (err) {
+      // A foto não existe na BD: continua a ser 404.
+      if (err instanceof NotFoundError && / with id=/.test(err.message)) throw err;
+      // O armazenamento falhou (ex.: Supabase bloqueada): imagem de substituição,
+      // com cache curta para a foto real voltar logo que o armazenamento responda.
+      this.logger.warn(`Foto ${id}/${photoId} indisponível no armazenamento: ${(err as any)?.message ?? err}`);
+      res.set({
+        'Content-Type': 'image/png',
+        'Content-Disposition': 'inline',
+        'Cache-Control': 'public, max-age=300',
+        'X-Image-Placeholder': '1',
+      });
+      res.send(PHOTO_PLACEHOLDER_PNG);
+      return;
+    }
 
     res.set({
       'Content-Type': 'image/png',
