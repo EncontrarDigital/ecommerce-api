@@ -70,4 +70,12 @@ export const BUILTIN_SETTINGS: SettingCreateDto[] = [
     type: SettingType.String,
     defaultValue: 'Encontrar Shopping <novidades@news.encontrarshopping.com>',
   },
+  {
+    builtin: true,
+    name: 'Plataforma: estado (centro de controlo)',
+    description:
+      'Manutenção, avisos e versão mínima das apps (JSON). Editar na página "Estado da plataforma" do admin.',
+    type: SettingType.String,
+    defaultValue: '{}',
+  },
 ];
