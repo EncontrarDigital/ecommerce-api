@@ -62,4 +62,20 @@ export const BUILTIN_SETTINGS: SettingCreateDto[] = [
     type: SettingType.String,
     defaultValue: '{}',
   },
+  {
+    builtin: true,
+    name: 'Comunicação: só enviar email para estes domínios',
+    description:
+      'Domínios ou emails separados por vírgula (ex.: encontrarshopping.com, pessoa@gmail.com). Vazio = sem restrição. No staging, deixar só o domínio da equipa para nenhum email sair para fora por engano.',
+    type: SettingType.String,
+    defaultValue: '',
+  },
+  {
+    builtin: true,
+    name: 'Comunicação: remetente das campanhas',
+    description:
+      'Remetente dos emails de campanha, no formato Nome <email>. Tem de ser de um domínio verificado no Resend (subdomínio próprio para marketing).',
+    type: SettingType.String,
+    defaultValue: 'Encontrar Shopping <novidades@news.encontrarshopping.com>',
+  },
 ];
