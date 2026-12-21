@@ -1,3 +1,4 @@
+import { visibleActorName } from '../../super-admin/super-admin';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -85,7 +86,7 @@ export class PaymentsAdminService {
     await this.transactions.update(id, {
       needsReview: false,
       resolvedAt: new Date(),
-      resolvedBy: (user?.email || user?.firstName || 'admin').slice(0, 120),
+      resolvedBy: visibleActorName(user, user?.email || user?.firstName || 'admin').slice(0, 120),
       resolutionNote: text.slice(0, 1000),
     });
     const updated = await this.transactions.findOne({ where: { id }, relations: ['order'] });

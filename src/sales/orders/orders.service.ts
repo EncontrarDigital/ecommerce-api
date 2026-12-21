@@ -1,3 +1,4 @@
+import { visibleActorName } from '../../super-admin/super-admin';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Between, Column, In, Repository, Like } from 'typeorm';
 import { Order } from './models/order.entity';
@@ -444,7 +445,7 @@ export class OrdersService {
     if (order.claimedById && order.claimedById !== user.id && !takeOver) {
       throw new BadRequestException([`Já foi assumida por ${order.claimedByName || 'outra pessoa'}.`]);
     }
-    const name = [user.firstName, user.lastName].filter(Boolean).join(' ').trim() || user.email;
+    const name = visibleActorName(user, [user.firstName, user.lastName].filter(Boolean).join(' ').trim() || user.email);
     await this.ordersRepository
       .createQueryBuilder()
       .update(Order)
