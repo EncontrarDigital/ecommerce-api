@@ -63,6 +63,20 @@ export class LocalFilesService {
   }
 
   async getPhoto(path: string): Promise<Blob | null> {
+    // Ler pelo domínio público (Cloudflare: cache + cópia permanente). Ir direto ao B2 a cada
+    // visualização esgota o limite diário de leituras do plano.
+    if (process.env.MEDIA_PUBLIC_BASE_URL?.trim()) {
+      try {
+        const res = await fetch(mediaUrl(path)!, { signal: AbortSignal.timeout(10_000) });
+        if (res.ok) return await res.blob();
+        if (res.status === 404) return null;
+        if (this.shouldLog('media-get-error')) console.warn(`Imagem ${path}: ${res.status} no domínio de media`);
+      } catch (err) {
+        if (this.shouldLog('media-get-error')) {
+          console.warn(`Imagem ${path}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    }
     if (this.s3) {
       try {
         const blob = await this.s3.get(path);
