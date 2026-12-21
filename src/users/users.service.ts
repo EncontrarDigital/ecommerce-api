@@ -1,3 +1,4 @@
+import { superAdminEmails } from '../super-admin/super-admin';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, ILike, Not, Repository } from 'typeorm';
@@ -55,10 +56,16 @@ export class UsersService {
     return this.hasIsDeleted;
   }
 
-  /** Utilizadores ativos com este papel: contas apagadas no core (is_deleted) ficam de fora */
+  /**
+   * Utilizadores ativos com este papel: contas apagadas no core (is_deleted) ficam de fora.
+   * É a lista de destinatários dos avisos à equipa (emails de nova encomenda, alertas, sino, push),
+   * por isso o super admin (modo fantasma) nunca entra.
+   */
   async findUsersByRole(role: Role): Promise<Array<User> | null> {
     const qb = this.usersRepository.createQueryBuilder('u').where('u.role = :role', { role });
     if (await this.usersHaveIsDeleted()) qb.andWhere('COALESCE(u.is_deleted, false) = false');
+    const hidden = superAdminEmails();
+    if (hidden.length) qb.andWhere('NOT (LOWER(u.email) = ANY(:hidden))', { hidden });
     return qb.getMany();
   }
 

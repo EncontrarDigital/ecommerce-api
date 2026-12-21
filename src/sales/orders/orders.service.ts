@@ -1,3 +1,4 @@
+import { isSuperAdminEmail } from '../../super-admin/super-admin';
 import { visibleActorName } from '../../super-admin/super-admin';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Between, Column, In, Repository, Like } from 'typeorm';
@@ -484,7 +485,7 @@ export class OrdersService {
     const configured = (process.env.ORDERS_ALERT_EMAILS || '')
       .split(',')
       .map((e) => e.trim())
-      .filter(Boolean);
+      .filter((e) => e && !isSuperAdminEmail(e));
     let recipients = configured;
     if (!recipients.length) {
       const team = [
