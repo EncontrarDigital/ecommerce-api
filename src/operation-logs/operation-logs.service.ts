@@ -1,14 +1,21 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Between, Not } from 'typeorm';
+import { Repository, Between, Not, In } from 'typeorm';
 import { OperationLog } from './models/operation-log.entity';
+import { SuperAdminService } from '../super-admin/super-admin.service';
 
 @Injectable()
 export class OperationLogsService {
   constructor(
     @InjectRepository(OperationLog)
     private readonly operationLogsRepository: Repository<OperationLog>,
+    private readonly superAdmins: SuperAdminService,
   ) {}
+
+  /** O super admin não deixa rasto: não se grava e registos antigos ficam de fora das leituras. */
+  private async hiddenIds(): Promise<number[]> {
+    return this.superAdmins.ids().catch(() => []);
+  }
 
   private generateDescription(params: { action: string; entity: string; entityId?: string; details?: any }): string {
     const { action, entity, entityId } = params;
@@ -32,7 +39,8 @@ export class OperationLogsService {
     entity: string;
     entityId?: string;
     details?: any;
-  }): Promise<OperationLog> {
+  }): Promise<OperationLog | null> {
+    if (await this.superAdmins.isSuperAdminId(params.userId).catch(() => false)) return null;
     let { action, entity, entityId, details } = params;
     let description: string | undefined;
     const entityNorm = entity ? entity.toLowerCase() : '';
@@ -71,19 +79,21 @@ export class OperationLogsService {
     const lastSunday = new Date(lastMonday);
     lastSunday.setDate(lastMonday.getDate() + 6);
     lastSunday.setHours(23, 59, 59, 999);
+    const hidden = await this.hiddenIds();
     return this.operationLogsRepository.find({
-      where: { timestamp: Between(lastMonday, lastSunday) },
+      where: { timestamp: Between(lastMonday, lastSunday), ...(hidden.length ? { userId: Not(In(hidden)) } : {}) },
       order: { timestamp: 'ASC' },
     });
   }
 
   /** Registos de [start, end), por ordem cronológica (filtro feito na BD) */
   async getLogsBetween(start: Date, end: Date): Promise<OperationLog[]> {
-    return this.operationLogsRepository
+    const hidden = await this.hiddenIds();
+    const qb = this.operationLogsRepository
       .createQueryBuilder('log')
-      .where('log.timestamp >= :start AND log.timestamp < :end', { start, end })
-      .orderBy('log.timestamp', 'ASC')
-      .getMany();
+      .where('log.timestamp >= :start AND log.timestamp < :end', { start, end });
+    if (hidden.length) qb.andWhere('log.userId NOT IN (:...hidden)', { hidden });
+    return qb.orderBy('log.timestamp', 'ASC').getMany();
   }
 
   async getLogsFromToday(): Promise<OperationLog[]> {
@@ -100,14 +110,15 @@ export class OperationLogsService {
   async getAllLogs(): Promise<OperationLog[]> {
     // Exclude logs where entity = 'Auth', action = 'create', and entityId IS NULL
     // and also exclude logs where action is 'log in' or 'log out'
-    return this.operationLogsRepository
+    const hidden = await this.hiddenIds();
+    const qb = this.operationLogsRepository
       .createQueryBuilder('log')
       .where('NOT (log.entity = :entity AND log.action = :action AND log.entityId IS NULL)', {
         entity: 'Auth',
         action: 'create',
       })
-      .andWhere('log.action != :login AND log.action != :logout', { login: 'log in', logout: 'log out' })
-      .orderBy('log.timestamp', 'DESC')
-      .getMany();
+      .andWhere('log.action != :login AND log.action != :logout', { login: 'log in', logout: 'log out' });
+    if (hidden.length) qb.andWhere('log.userId NOT IN (:...hidden)', { hidden });
+    return qb.orderBy('log.timestamp', 'DESC').getMany();
   }
 } 

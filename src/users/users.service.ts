@@ -77,6 +77,7 @@ export class UsersService {
         email: true,
         id: true,
         role: true,
+        isBlocked: true,
       },
     });
   }
@@ -84,7 +85,7 @@ export class UsersService {
   async findUserToSession(id: number): Promise<User | null> {
     return await this.usersRepository.findOne({
       where: { id },
-      select: { email: true, firstName: true, id: true, role: true },
+      select: { email: true, firstName: true, id: true, role: true, isBlocked: true },
     });
   }
 
@@ -127,6 +128,26 @@ export class UsersService {
     Object.assign(user, update);
     await this.usersRepository.save(user);
     return user;
+  }
+
+  /** Bloqueia ou desbloqueia a conta. Devolve o estado anterior (para o registo de operações). */
+  async setBlocked(
+    id: number,
+    blocked: boolean,
+    by: number | null,
+    reason?: string | null,
+  ): Promise<{ user: User; wasBlocked: boolean }> {
+    const user = await this.usersRepository.findOne({ where: { id } });
+    if (!user) {
+      throw new NotFoundError('user', 'id', id.toString());
+    }
+    const wasBlocked = !!user.isBlocked;
+    user.isBlocked = blocked;
+    user.blockedReason = blocked ? (reason?.trim().slice(0, 500) || null) : null;
+    user.blockedAt = blocked ? new Date() : null;
+    user.blockedBy = blocked ? by : null;
+    await this.usersRepository.save(user);
+    return { user, wasBlocked };
   }
 
   async deleteUser(id: number): Promise<boolean> {

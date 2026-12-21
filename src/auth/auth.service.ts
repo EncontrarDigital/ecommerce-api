@@ -11,6 +11,7 @@ import { CodesService } from './../codes/codes.service';
 import { ConflictError } from '../errors/conflict.error';
 import { OAuth2Client } from 'google-auth-library';
 import * as crypto from 'crypto';
+import { AccountBlockedException } from './account-blocked.exception';
 
 @Injectable()
 export class AuthService implements OnModuleInit {
@@ -75,6 +76,10 @@ export class AuthService implements OnModuleInit {
     // Conta desativada no admin: não entra.
     if (user.role === Role.Disabled) {
       return null;
+    }
+    // Conta bloqueada no admin: password certa, mas recebe a mensagem própria.
+    if (user.isBlocked) {
+      throw new AccountBlockedException();
     }
     const { password, ...toReturn } = user;
     return toReturn as User;

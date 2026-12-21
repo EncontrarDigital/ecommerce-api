@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { OperationLogsService } from '../operation-logs/operation-logs.service';
 import { UsersService } from '../users/users.service';
 
-export type LoginOutcome = 'success' | 'failed' | 'locked' | 'blocked' | 'expired' | 'unlocked';
+export type LoginOutcome = 'success' | 'failed' | 'locked' | 'blocked' | 'expired' | 'unlocked' | 'account_blocked';
 
 const ACTIONS: Record<LoginOutcome, string> = {
   success: 'log in',
@@ -11,6 +11,7 @@ const ACTIONS: Record<LoginOutcome, string> = {
   blocked: 'login blocked',
   expired: 'session expired',
   unlocked: 'login unlocked',
+  account_blocked: 'login account blocked',
 };
 
 /** Registo de logins no Registo de operações: resultado, IP e dispositivo */

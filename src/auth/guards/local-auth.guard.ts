@@ -3,6 +3,7 @@ import { AuthGuard } from '@nestjs/passport';
 import { LoginThrottleService } from '../login-throttle.service';
 import { LoginAuditService } from '../login-audit.service';
 import { LoginAlertService } from '../login-alert.service';
+import { AccountBlockedException } from '../account-blocked.exception';
 
 @Injectable()
 export class LocalAuthGuard extends AuthGuard('local') {
@@ -29,7 +30,10 @@ export class LocalAuthGuard extends AuthGuard('local') {
     try {
       await super.canActivate(context);
     } catch (error) {
-      if (error instanceof UnauthorizedException) {
+      if (error instanceof AccountBlockedException) {
+        // password certa: não conta como tentativa falhada
+        await this.audit.record(request, { email, outcome: 'account_blocked' });
+      } else if (error instanceof UnauthorizedException) {
         const locked = await this.throttle.recordFailure(email, ip);
         await this.audit.record(request, { email, outcome: locked ? 'locked' : 'failed' });
         // sem await: o aviso (sino / email) não atrasa a resposta

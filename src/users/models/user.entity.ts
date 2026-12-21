@@ -38,4 +38,19 @@ export class User {
     default: Role.Customer,
   })
   role: Role;
+
+  /** Bloqueada pelo admin: não entra e as sessões abertas deixam de valer (migration 10) */
+  @Column({ name: 'is_blocked', default: false })
+  isBlocked: boolean;
+
+  @Column({ name: 'blocked_reason', type: 'varchar', length: 500, nullable: true })
+  blockedReason?: string | null;
+
+  @Column({ name: 'blocked_at', type: 'timestamptz', nullable: true })
+  blockedAt?: Date | null;
+
+  @ApiHideProperty()
+  @Exclude()
+  @Column({ name: 'blocked_by', type: 'int', nullable: true })
+  blockedBy?: number | null;
 }

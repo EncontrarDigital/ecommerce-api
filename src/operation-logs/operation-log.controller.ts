@@ -5,6 +5,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { Role } from '../users/models/role.enum';
 import { UsersService } from '../users/users.service';
 import { PresenceService } from '../presence/presence.service';
+import { SuperAdminService } from '../super-admin/super-admin.service';
 
 @ApiTags('operation-logs')
 @ApiBearerAuth()
@@ -14,6 +15,7 @@ export class OperationLogController {
     private readonly logsService: OperationLogsService,
     private readonly usersService: UsersService,
     private readonly presence: PresenceService,
+    private readonly superAdmins: SuperAdminService,
   ) {}
 
   @Roles(Role.Admin)
@@ -21,7 +23,8 @@ export class OperationLogController {
   @ApiOperation({ summary: 'IDs of users online now (socket connected to the admin or store panel)' })
   @ApiOkResponse({ description: '{ userIds: number[] }' })
   async getOnlineUsers() {
-    return { userIds: await this.presence.onlineUserIds() };
+    const hidden = await this.superAdmins.ids().catch(() => [] as number[]);
+    return { userIds: (await this.presence.onlineUserIds()).filter((id) => !hidden.includes(Number(id))) };
   }
 
   @Roles(Role.Admin)

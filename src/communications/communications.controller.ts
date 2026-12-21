@@ -1,3 +1,4 @@
+import { SuperAdminOnly } from '../super-admin/super-admin.guard';
 import {
   Body,
   Controller,
@@ -49,6 +50,8 @@ import { SendersService } from './senders.service';
 @ApiTags('communications')
 @Controller('communications')
 @Roles(Role.Admin)
+// por agora só o super admin; os outros recebem 404
+@SuperAdminOnly()
 export class CommunicationsController {
   constructor(
     private readonly senders: SendersService,

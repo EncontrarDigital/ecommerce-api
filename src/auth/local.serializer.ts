@@ -17,7 +17,7 @@ export class LocalSerializer extends PassportSerializer {
   async deserializeUser(id: string, done: CallableFunction) {
     const user = await this.usersService.findUserToSession(parseInt(id, 10));
     // Conta apagada ou desativada: a sessão deixa de valer (o utilizador fica sem login).
-    if (!user || user.role === Role.Disabled) {
+    if (!user || user.role === Role.Disabled || user.isBlocked) {
       return done(null, false);
     }
     done(null, user);

@@ -1,3 +1,5 @@
+import { AccountBlockedException } from './account-blocked.exception';
+import { isSuperAdmin } from '../super-admin/super-admin';
 import {
   Body,
   ClassSerializerInterceptor,
@@ -104,7 +106,9 @@ export class AuthController {
         if (err) return reject(err);
         // Início da sessão: base da duração máxima das sessões do admin
         (req.session as any).loginAt = Date.now();
-        resolve(req.user as User);
+        const u = req.user as User;
+        // só o próprio super admin recebe a marca (o admin mostra-lhe os menus extra)
+        resolve(isSuperAdmin(u) ? ({ ...u, superAdmin: true } as User) : u);
       });
     });
   }
@@ -143,6 +147,9 @@ export class AuthController {
       const user = await this.authService.googleLogin(idToken);
       if ((user as any)?.role === Role.Disabled) {
         return res.status(401).json({ message: 'Account disabled' });
+      }
+      if ((user as any)?.isBlocked) {
+        return res.status(403).json(new AccountBlockedException().getResponse());
       }
       req.login(user, (err) => {
         if (err) {
