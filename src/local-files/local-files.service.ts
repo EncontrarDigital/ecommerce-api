@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { SettingsService } from '../settings/settings.service';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { mediaUrl } from './media-url';
+import { ObjectStorage, s3ConfigFromEnv } from './object-storage';
 import { FileDTO } from './upload.dto';
 import sharp from 'sharp';
 import { ConfigService } from '@nestjs/config';
@@ -9,6 +10,8 @@ import { ConfigService } from '@nestjs/config';
 @Injectable()
 export class LocalFilesService {
   private supabase: SupabaseClient;
+  /** Armazenamento novo (Backblaze B2 / S3). Sem variáveis S3_* fica tudo na Supabase. */
+  private readonly s3: ObjectStorage | null;
   private logThrottle: Map<string, number> = new Map();
   private readonly LOG_THROTTLE_MS = 5000; // Log same error max once per 5 seconds
 
@@ -18,6 +21,20 @@ export class LocalFilesService {
       this.configService.get<string>('supabase.key')!,
       { auth: { persistSession: false } }
     );
+    const s3 = s3ConfigFromEnv();
+    this.s3 = s3 ? new ObjectStorage(s3) : null;
+  }
+
+  /** Grava no armazenamento ativo (S3 se configurado, senão Supabase) */
+  private async putObject(path: string, body: Buffer, contentType: string, cacheControl: string, upsert: boolean) {
+    if (this.s3) {
+      await this.s3.put(path, body, contentType);
+      return;
+    }
+    const { error } = await this.supabase.storage
+      .from(this.getBucket())
+      .upload(path, body, { contentType, cacheControl, upsert });
+    if (error) throw new Error(error.message);
   }
 
   private getBucket() {
@@ -46,6 +63,17 @@ export class LocalFilesService {
   }
 
   async getPhoto(path: string): Promise<Blob | null> {
+    if (this.s3) {
+      try {
+        const blob = await this.s3.get(path);
+        if (blob) return blob;
+      } catch (err) {
+        if (this.shouldLog('s3-get-error')) {
+          console.warn(`Falha ao ler do S3 (${path}): ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      // Ficheiros antigos ainda podem estar só na Supabase
+    }
     if (Date.now() < this.storageBlockedUntil) return null;
     const maxRetries = 3;
     let lastError: any;
@@ -137,16 +165,10 @@ export class LocalFilesService {
       .rotate() // auto-rotate based on EXIF
       .toBuffer();
 
-    const { error } = await this.supabase.storage
-      .from(this.getBucket())
-      .upload(filePath, jpegBuffer, {
-        contentType: 'image/jpeg',
-        cacheControl: '3600',
-        upsert: true,
-      });
-
-    if (error) {
-      throw new Error(`Upload failed: ${error.message}`);
+    try {
+      await this.putObject(filePath, jpegBuffer, 'image/jpeg', '3600', true);
+    } catch (error) {
+      throw new Error(`Upload failed: ${error instanceof Error ? error.message : String(error)}`);
     }
 
     return { path: filePath, mimeType: 'image/jpeg' };
@@ -177,13 +199,10 @@ export class LocalFilesService {
         .replace(/^_|_$/g, '') || 'imagem';
     const path = `${folder}/${Date.now()}-${safeName}.${extension}`;
 
-    const { error } = await this.supabase.storage.from(this.getBucket()).upload(path, buffer, {
-      contentType: transparent ? 'image/png' : 'image/jpeg',
-      cacheControl: '86400',
-      upsert: false,
-    });
-    if (error) {
-      throw new Error(`Upload failed: ${error.message}`);
+    try {
+      await this.putObject(path, buffer, transparent ? 'image/png' : 'image/jpeg', '86400', false);
+    } catch (error) {
+      throw new Error(`Upload failed: ${error instanceof Error ? error.message : String(error)}`);
     }
     return path;
   }
@@ -207,16 +226,10 @@ export class LocalFilesService {
       .jpeg({ quality: 80, mozjpeg: true })
       .toBuffer();
 
-    const { error } = await this.supabase.storage
-      .from(this.getBucket())
-      .upload(thumbnailPath, thumbnailBuffer, {
-        contentType: 'image/jpeg',
-        cacheControl: '3600',
-        upsert: true,
-      });
-
-    if (error) {
-      throw new Error(`Thumbnail upload failed: ${error.message}`);
+    try {
+      await this.putObject(thumbnailPath, thumbnailBuffer, 'image/jpeg', '3600', true);
+    } catch (error) {
+      throw new Error(`Thumbnail upload failed: ${error instanceof Error ? error.message : String(error)}`);
     }
 
     return thumbnailPath;
@@ -260,14 +273,24 @@ export class LocalFilesService {
   async deletePhoto(path: string): Promise<boolean> {
     if (!path) return false;
 
+    let s3Deleted = false;
+    if (this.s3) {
+      try {
+        await this.s3.delete(path);
+        s3Deleted = true;
+      } catch (error) {
+        console.error(`Failed to delete file from S3: ${path}`, error instanceof Error ? error.message : error);
+      }
+    }
+
     try {
       const { error } = await this.supabase.storage
         .from(this.getBucket())
         .remove([path]);
 
       if (error) {
-        console.error(`Failed to delete file: ${path}`, error.message);
-        return false;
+        if (!s3Deleted) console.error(`Failed to delete file: ${path}`, error.message);
+        return s3Deleted;
       }
 
       console.log(`Successfully deleted file: ${path}`);
@@ -288,6 +311,14 @@ export class LocalFilesService {
 
     const validPaths = paths.filter(p => p && p.trim() !== '');
     if (validPaths.length === 0) return 0;
+
+    if (this.s3) {
+      for (const p of validPaths) {
+        await this.s3.delete(p).catch((error) =>
+          console.error(`Failed to delete file from S3: ${p}`, error instanceof Error ? error.message : error),
+        );
+      }
+    }
 
     try {
       const { error } = await this.supabase.storage

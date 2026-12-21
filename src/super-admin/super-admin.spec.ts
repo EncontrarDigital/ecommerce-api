@@ -28,3 +28,15 @@ describe('super admin', () => {
     process.env.SUPER_ADMIN_EMAILS = prev;
   });
 });
+
+describe('visibleActorName', () => {
+  const { visibleActorName, GHOST_ACTOR_NAME } = require('./super-admin');
+  const env = { SUPER_ADMIN_EMAILS: 'boss@x.com' } as any;
+  it('mostra "Sistema" quando é o super admin', () => {
+    expect(visibleActorName({ email: 'Boss@x.com' }, 'Boss', env)).toBe(GHOST_ACTOR_NAME);
+  });
+  it('mantém o nome dos outros', () => {
+    expect(visibleActorName({ email: 'ana@x.com' }, 'Ana', env)).toBe('Ana');
+    expect(visibleActorName(null, 'admin', env)).toBe('admin');
+  });
+});

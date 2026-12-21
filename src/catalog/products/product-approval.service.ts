@@ -1,3 +1,4 @@
+import { isSuperAdmin } from '../../super-admin/super-admin';
 import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -68,12 +69,14 @@ export class ProductApprovalService {
     const why = (reason || '').trim();
     if (action === 'reject' && !why) throw new BadRequestException('Indica o motivo da rejeição');
     if (why.length > 500) throw new BadRequestException('O motivo tem no máximo 500 caracteres');
+    // o super admin não fica registado como quem aprovou
+    const ghost = isSuperAdmin(user);
 
     const res = await this.products.update(
       { id: In(clean) },
       action === 'approve'
-        ? { approvalStatus: 'approved', rejectionReason: null, approvedById: user.id, approvedAt: new Date() }
-        : { approvalStatus: 'rejected', rejectionReason: why, approvedById: user.id, approvedAt: new Date() },
+        ? { approvalStatus: 'approved', rejectionReason: null, approvedById: ghost ? null : user.id, approvedAt: new Date() }
+        : { approvalStatus: 'rejected', rejectionReason: why, approvedById: ghost ? null : user.id, approvedAt: new Date() },
     );
     this.logger.log(`${user.email} ${action === 'approve' ? 'aprovou' : 'rejeitou'} ${res.affected} produto(s): ${clean.join(',')}`);
     await this.notifyShops(clean, action, why).catch((e) => this.logger.warn(`Aviso às lojas falhou: ${e?.message}`));

@@ -21,3 +21,16 @@ export function isSuperAdminEmail(email?: string | null, env: NodeJS.ProcessEnv 
 export function isSuperAdmin(user?: { email?: string | null; role?: string | null } | null, env: NodeJS.ProcessEnv = process.env): boolean {
   return !!user && user.role === Role.Admin && isSuperAdminEmail(user.email, env);
 }
+
+/** Nome que aparece aos outros quando o super admin age (assumir encomenda, resolver pagamento, levantamento) */
+export const GHOST_ACTOR_NAME = 'Sistema';
+
+/** Nome do autor visível aos outros: o super admin aparece como "Sistema". */
+export function visibleActorName(
+  user: { email?: string | null; firstName?: string | null; lastName?: string | null } | null | undefined,
+  fallback: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  if (user && isSuperAdminEmail(user.email, env)) return GHOST_ACTOR_NAME;
+  return fallback;
+}

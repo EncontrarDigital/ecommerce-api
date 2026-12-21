@@ -1,3 +1,4 @@
+import { superAdminEmails } from '../super-admin/super-admin';
 import { Injectable, Logger, Inject } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectDataSource } from '@nestjs/typeorm';
@@ -190,7 +191,10 @@ export class OperationLogsReportService {
       `SELECT id, email FROM users
         WHERE role = 'admin' AND email IS NOT NULL AND email <> ''
         ${hasIsDeleted ? 'AND COALESCE(is_deleted, false) = false' : ''}
+        AND NOT (LOWER(email) = ANY($1))
         ORDER BY id`,
+      // o super admin não recebe os relatórios
+      [superAdminEmails()],
     );
     const seen = new Set<string>();
     const out: ReportRecipient[] = [];

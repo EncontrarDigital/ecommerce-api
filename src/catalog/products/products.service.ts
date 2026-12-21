@@ -1,3 +1,4 @@
+import { isSuperAdmin } from '../../super-admin/super-admin';
 import { BadRequestException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Product } from './models/product.entity';
@@ -193,7 +194,7 @@ export class ProductsService {
       product.approvalStatus = 'pending';
     } else {
       product.approvalStatus = APPROVED;
-      product.approvedById = user?.id ?? null;
+      product.approvedById = isSuperAdmin(user) ? null : user?.id ?? null;
       product.approvedAt = new Date();
     }
     product.photosOrder = '';

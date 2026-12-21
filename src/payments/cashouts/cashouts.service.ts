@@ -1,3 +1,4 @@
+import { visibleActorName } from '../../super-admin/super-admin';
 import {
   BadRequestException,
   Inject,
@@ -442,7 +443,7 @@ export class CashoutsService {
   }
 
   private actorName(actor: Actor): string {
-    return (actor?.email || actor?.firstName || 'admin').slice(0, 120);
+    return visibleActorName(actor, actor?.email || actor?.firstName || 'admin').slice(0, 120);
   }
 
   private assertEnabled() {
