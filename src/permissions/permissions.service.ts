@@ -110,6 +110,26 @@ export class PermissionsService implements OnApplicationBootstrap {
     return this.catalog;
   }
 
+  /** Catálogo da Nest + as permissões que o Core registou na mesma tabela (chaves "Core.…") */
+  async fullCatalog(): Promise<CatalogEntry[]> {
+    let core: CatalogEntry[] = [];
+    try {
+      const rows: { key: string; area: string; label: string; default_roles: string }[] = await this.db.query(
+        `SELECT key, area, label, default_roles FROM permissions_catalog WHERE key LIKE 'Core.%' ORDER BY label`,
+      );
+      core = rows.map((r) => ({
+        key: r.key,
+        area: r.area,
+        label: describe(r.label.split(' ')[0], '', r.label.split(' ').slice(1).join(' ').replace(/^\/(api\/)?/, '')),
+        tech: `Core ${r.label}`,
+        defaultRoles: (r.default_roles || '').split(',').filter(Boolean),
+      }));
+    } catch {
+      /* tabela ainda não existe */
+    }
+    return [...this.catalog, ...core];
+  }
+
   private buildCatalog(): CatalogEntry[] {
     const out: CatalogEntry[] = [];
     for (const wrapper of this.discovery.getControllers()) {
@@ -223,7 +243,7 @@ export class PermissionsService implements OnApplicationBootstrap {
   /** Todas as permissões efetivas de um utilizador (para o admin mostrar menus e botões) */
   async effective(user: { id?: number; role?: string }): Promise<string[]> {
     const out: string[] = [];
-    for (const c of this.catalog) if (await this.has(user, c.key)) out.push(c.key);
+    for (const c of await this.fullCatalog()) if (await this.has(user, c.key)) out.push(c.key);
     return out;
   }
 

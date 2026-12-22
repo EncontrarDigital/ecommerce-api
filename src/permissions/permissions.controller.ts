@@ -46,7 +46,7 @@ export class PermissionsController {
   @Roles(Role.Admin)
   @Get('/catalog')
   catalog() {
-    return this.perms.getCatalog();
+    return this.perms.fullCatalog();
   }
 
   @Roles(Role.Admin)
@@ -110,7 +110,7 @@ export class PermissionsController {
   @Roles(Role.Admin)
   @Put('/profiles/:id/permissions')
   async setProfilePermissions(@Param('id', ParseIntPipe) id: number, @Body() body: { permissions: string[] }) {
-    const valid = new Set(this.perms.getCatalog().map((c) => c.key));
+    const valid = new Set((await this.perms.fullCatalog()).map((c) => c.key));
     const list = [...new Set((body?.permissions || []).filter((p) => valid.has(p)))];
     await this.db.transaction(async (m) => {
       await m.query(`DELETE FROM profile_permissions WHERE profile_id = $1`, [id]);
@@ -141,7 +141,7 @@ export class PermissionsController {
     @Param('id', ParseIntPipe) id: number,
     @Body() body: { profileId?: number | null; overrides?: { permission: string; allowed: boolean }[] },
   ) {
-    const valid = new Set(this.perms.getCatalog().map((c) => c.key));
+    const valid = new Set((await this.perms.fullCatalog()).map((c) => c.key));
     await this.db.transaction(async (m) => {
       if (body.profileId !== undefined) {
         if (body.profileId === null) {
