@@ -37,6 +37,7 @@ import { ProductFilterDto } from './dto/product-filter.dto';
 import { Request } from 'express';
 import { DataSource } from 'typeorm';
 import { assertCanEditProduct, resubmitIfRejected } from './product-ownership';
+import { findMissingPhotos, invalidateMissingPhotos, MissingPhoto } from './missing-photos';
 
 @ApiTags('products')
 @Controller('products')
@@ -70,6 +71,14 @@ export class ProductsController {
   ) {
     const onlyVisible = !req['isAdmin'];
     return this.productsService.getProductsPaginated(filters, user, onlyVisible, page, limit);
+  }
+
+  /** Produtos sem foto ou com a 1.ª foto partida (modal "Fotos em falta" do admin). ?refresh=1 volta a verificar */
+  @Get('/missing-photos')
+  @Roles(Role.Admin, Role.Manager)
+  async getMissingPhotos(@Query('refresh') refresh?: string): Promise<MissingPhoto[]> {
+    if (refresh) invalidateMissingPhotos();
+    return findMissingPhotos(this.db);
   }
 
   /** IDs dos produtos que não estão em nenhuma categoria (separador "Sem categoria" do admin) */

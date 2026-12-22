@@ -1,3 +1,4 @@
+import { invalidateMissingPhotos } from '../missing-photos';
 import {
   Controller,
   Delete,
@@ -125,7 +126,9 @@ export class ProductPhotosController {
       buffer: file.buffer,
       size: file.size,
     };
-    return await this.productPhotosService.addProductPhoto(id, fileDTO);
+    const product = await this.productPhotosService.addProductPhoto(id, fileDTO);
+    invalidateMissingPhotos();
+    return product;
   }
 
 
@@ -141,6 +144,8 @@ export class ProductPhotosController {
     @ReqUser() user: User,
   ): Promise<Product> {
     await assertCanEditProduct(this.db, id, user);
-    return await this.productPhotosService.deleteProductPhoto(id, photoId);
+    const product = await this.productPhotosService.deleteProductPhoto(id, photoId);
+    invalidateMissingPhotos();
+    return product;
   }
 }
