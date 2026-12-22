@@ -19,6 +19,7 @@ import { RedisModule, REDIS_CLIENT } from './redis';
 import { LoginAuditService } from './auth/login-audit.service';
 import { adminSessionLimits, ADMIN_IDLE_MS } from './auth/admin-session';
 import { RolesGuard } from './auth/guards/roles.guard';
+import { PermissionsModule } from './permissions/permissions.module';
 import { LocalFilesModule } from './local-files/local-files.module';
 import { ServiceErrorInterceptor } from './errors/service-error.interceptor';
 import { WishlistsModule } from './wishlists/wishlists.module';
@@ -54,6 +55,7 @@ import { CommunicationsModule } from './communications/communications.module';
 import { ShopPortalModule } from './shop-portal/shop-portal.module';
 @Module({
   imports: [
+    PermissionsModule,
     ConfigModule.forRoot({
       ignoreEnvFile: true,
       isGlobal: true,
