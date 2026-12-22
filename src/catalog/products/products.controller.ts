@@ -164,7 +164,9 @@ export class ProductsController {
     @ReqUser() user: User,
   ): Promise<Product> {
     await assertCanEditProduct(this.db, id, user);
-    return await this.productsService.updateProductAttributes(id, attributes);
+    const updated = await this.productsService.updateProductAttributes(id, attributes);
+    await resubmitIfRejected(this.db, id, user);
+    return updated;
   }
 
   @Get('/by-shop/:shopId')
