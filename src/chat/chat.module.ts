@@ -11,6 +11,7 @@ import { GeminiAIService } from './services/gemini-ai.service';
 import { Product } from '../catalog/products/models/product.entity';
 import { Shop } from '../catalog/shops/models/shop.entity';
 import { Promotion } from '../catalog/promotions/models/promotion.entity';
+import { CatalogVisibilityService } from '../catalog/products/catalog-visibility.service';
 
 @Module({
   imports: [
@@ -24,7 +25,7 @@ import { Promotion } from '../catalog/promotions/models/promotion.entity';
     ]),
   ],
   controllers: [ChatController],
-  providers: [
+  providers: [CatalogVisibilityService, 
     ChatService,
     QuickResponsesService,
     KnowledgeBaseService,
