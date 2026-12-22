@@ -178,8 +178,11 @@ export class PermissionsService implements OnApplicationBootstrap {
 
   /** Grava o catálogo e dá às permissões novas os perfis que o código aceitava (só da primeira vez) */
   private async syncCatalog() {
-    const known: { key: string }[] = await this.db.query(`SELECT key FROM permissions_catalog`);
+    const known: { key: string; area: string }[] = await this.db.query(`SELECT key, area FROM permissions_catalog`);
     const knownSet = new Set(known.map((k) => k.key));
+    // áreas que já existiam: uma rota nova numa área conhecida (ex.: GET /users passou a ter @Roles) não é
+    // uma funcionalidade nova e não pode nascer bloqueada — partia o que já funcionava
+    const knownAreas = new Set(known.map((k) => k.area));
     // primeira vez da API Nest neste ambiente (as chaves do Core não contam): tudo o que já existe fica libertado
     const firstSync = ![...knownSet].some((k) => !k.startsWith('Core.'));
     let lockedNew = 0;
@@ -196,7 +199,7 @@ export class PermissionsService implements OnApplicationBootstrap {
       // Funcionalidade nova (o catálogo já existia): nasce bloqueada, só o super admin a vê, até ele a libertar
       // no ecrã. Os perfis recebem já as permissões do código, para valerem no dia em que for libertada.
       // o próprio ecrã de perfis e permissões começa reservado ao super admin (decisão do produto)
-      if (firstSync === false || c.key.startsWith('Permissions.')) {
+      if ((firstSync === false && !knownAreas.has(c.area)) || c.key.startsWith('Permissions.')) {
         await this.db.query(`UPDATE permissions_catalog SET super_admin_only = true WHERE key = $1 AND super_admin_only IS NULL`, [c.key]);
         lockedNew++;
       }
