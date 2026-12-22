@@ -56,6 +56,7 @@ export class UsersController {
     if (isSuperAdmin(viewer)) return;
     const target = await this.usersService.getUser(Number(id)).catch(() => null);
     if (target && isSuperAdminEmail(target.email)) throw new HiddenUser(['user not found']);
+    if (target && hidesAdmins(viewer) && target.role === Role.Admin) throw new HiddenUser(['user not found']);
   }
 
   /** Admin e manager: todos os clientes com contagem de encomendas, total gasto e contactos. */
@@ -72,8 +73,9 @@ export class UsersController {
   @Roles(Role.Admin)
   @ApiOkResponse({ description: 'Team members with shop and last login' })
   @ApiForbiddenResponse({ description: 'User is not admin' })
-  getTeamOverview(@ReqUser() viewer?: User) {
-    return this.customersOverview.team(isSuperAdmin(viewer));
+  async getTeamOverview(@ReqUser() viewer?: User) {
+    const team: any[] = await this.customersOverview.team(isSuperAdmin(viewer));
+    return hidesAdmins(viewer) ? team.filter((u) => u.role !== Role.Admin) : team;
   }
 
   /** Admin: ficha do cliente (encomendas, moradas, telefones, avaliações, desejos, carrinho, dispositivos). */
@@ -97,7 +99,9 @@ export class UsersController {
   // @ApiForbiddenResponse({ description: 'User is not admin' })
     async getUsers(@Query('role') role: 'customers' | 'sales' | 'exclude-customers', @ReqUser() viewer?: User): Promise<User[]> {
       const users = await this.usersService.getUsers(role);
-      return isSuperAdmin(viewer) ? users : users.filter((u) => !isSuperAdminEmail(u.email));
+      if (isSuperAdmin(viewer)) return users;
+      // quem não é admin (ex.: gestor) não vê os administradores nem o super admin
+      return users.filter((u) => !isSuperAdminEmail(u.email) && !(hidesAdmins(viewer) && u.role === Role.Admin));
     }
 
   @Roles(Role.Admin)
@@ -177,4 +181,9 @@ export class UsersController {
       throw new BadRequestException([`Não é possível ${action} o último administrador`]);
     }
   }
+}
+
+/** Só admins (e o super admin) veem os administradores na lista da equipa */
+function hidesAdmins(viewer?: User): boolean {
+  return !isSuperAdmin(viewer) && viewer?.role !== Role.Admin;
 }
