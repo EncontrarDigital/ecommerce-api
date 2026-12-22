@@ -5,10 +5,12 @@ import { RequestMethod } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ROLES_KEY } from '../auth/decorators/roles.decorator';
 import { Role } from '../users/models/role.enum';
-import { SuperAdminGuard } from '../super-admin/super-admin.guard';
+import { isSuperAdmin } from '../super-admin/super-admin';
 
 const GUARDS_METADATA = '__guards__';
-const hasSuperAdminGuard = (target: any) => ((Reflect.getMetadata(GUARDS_METADATA, target) as any[]) || []).includes(SuperAdminGuard);
+// pelo nome, para não importar o guard (o guard é que usa este serviço)
+const hasSuperAdminGuard = (target: any) =>
+  ((Reflect.getMetadata(GUARDS_METADATA, target) as any[]) || []).some((g) => g?.name === 'SuperAdminGuard');
 
 export type CatalogEntry = {
   key: string;
@@ -29,6 +31,8 @@ type Snapshot = {
   userProfile: Map<number, number>;
   /** userId → (permissão → permitido) */
   overrides: Map<number, Map<string, boolean>>;
+  /** bloqueio "só super admin" definido no ecrã (true/false); ausente = segue o código */
+  lockOverride: Map<string, boolean>;
 };
 
 const TTL_MS = 60_000;
@@ -213,6 +217,9 @@ export class PermissionsService implements OnApplicationBootstrap {
   }
 
   private async load(): Promise<Snapshot> {
+    const locks: { key: string; super_admin_only: boolean }[] = await this.db
+      .query(`SELECT key, super_admin_only FROM permissions_catalog WHERE super_admin_only IS NOT NULL`)
+      .catch(() => []);
     const [perms, profiles, users, overrides] = await Promise.all([
       this.db.query(`SELECT profile_id, permission FROM profile_permissions`),
       this.db.query(`SELECT id, key FROM profiles`),
@@ -237,7 +244,29 @@ export class PermissionsService implements OnApplicationBootstrap {
       profileByKey: new Map(profiles.map((p: any) => [p.key, Number(p.id)])),
       userProfile: new Map(users.map((u: any) => [Number(u.id), Number(u.profile_id)])),
       overrides: ov,
+      lockOverride: new Map(locks.map((l) => [l.key, !!l.super_admin_only])),
     };
+  }
+
+  /** Só o super admin: o que foi definido no ecrã, senão o que diz o código (@SuperAdminOnly) */
+  async isLocked(key: string): Promise<boolean> {
+    const s = await this.get();
+    const o = s.lockOverride.get(key);
+    if (o !== undefined) return o;
+    return !!this.catalog.find((c) => c.key === key)?.superAdminOnly;
+  }
+
+  async setLock(key: string, locked: boolean | null) {
+    await this.db.query(`UPDATE permissions_catalog SET super_admin_only = $2 WHERE key = $1`, [key, locked]);
+    this.invalidate();
+  }
+
+  /** Catálogo com o estado do bloqueio já resolvido */
+  async catalogWithLocks(): Promise<(CatalogEntry & { locked: boolean })[]> {
+    const all = await this.fullCatalog();
+    const out: (CatalogEntry & { locked: boolean })[] = [];
+    for (const c of all) out.push({ ...c, locked: await this.isLocked(c.key) });
+    return out;
   }
 
   /** Perfil efetivo: o próprio do utilizador ou o perfil de base com a chave do seu role */
@@ -246,8 +275,10 @@ export class PermissionsService implements OnApplicationBootstrap {
     return (user.id && s.userProfile.get(Number(user.id))) || s.profileByKey.get(String(user.role)) || null;
   }
 
-  async has(user: { id?: number; role?: string }, permission: string): Promise<boolean> {
+  async has(user: { id?: number; role?: string; email?: string | null }, permission: string): Promise<boolean> {
+    if (isSuperAdmin(user as any)) return true;
     const s = await this.get();
+    if (await this.isLocked(permission)) return false;
     const o = user.id ? s.overrides.get(Number(user.id))?.get(permission) : undefined;
     if (o !== undefined) return o;
     const pid = (user.id && s.userProfile.get(Number(user.id))) || s.profileByKey.get(String(user.role));
@@ -255,7 +286,7 @@ export class PermissionsService implements OnApplicationBootstrap {
   }
 
   /** Todas as permissões efetivas de um utilizador (para o admin mostrar menus e botões) */
-  async effective(user: { id?: number; role?: string }): Promise<string[]> {
+  async effective(user: { id?: number; role?: string; email?: string | null }): Promise<string[]> {
     const out: string[] = [];
     for (const c of await this.fullCatalog()) if (await this.has(user, c.key)) out.push(c.key);
     return out;
