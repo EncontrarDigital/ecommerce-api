@@ -180,6 +180,8 @@ export class PermissionsService implements OnApplicationBootstrap {
   private async syncCatalog() {
     const known: { key: string }[] = await this.db.query(`SELECT key FROM permissions_catalog`);
     const knownSet = new Set(known.map((k) => k.key));
+    const firstSync = knownSet.size === 0;
+    let lockedNew = 0;
     const profiles: { id: number; key: string }[] = await this.db.query(`SELECT id, key FROM profiles WHERE builtin`);
     const idByKey = new Map(profiles.map((p) => [p.key, Number(p.id)]));
     let added = 0;
@@ -190,6 +192,12 @@ export class PermissionsService implements OnApplicationBootstrap {
         [c.key, c.area, c.label, c.defaultRoles.join(',')],
       );
       if (knownSet.has(c.key)) continue;
+      // Funcionalidade nova (o catálogo já existia): nasce bloqueada, só o super admin a vê, até ele a libertar
+      // no ecrã. Os perfis recebem já as permissões do código, para valerem no dia em que for libertada.
+      if (firstSync === false) {
+        await this.db.query(`UPDATE permissions_catalog SET super_admin_only = true WHERE key = $1 AND super_admin_only IS NULL`, [c.key]);
+        lockedNew++;
+      }
       for (const role of c.defaultRoles) {
         const pid = idByKey.get(role);
         if (pid) {
@@ -198,7 +206,7 @@ export class PermissionsService implements OnApplicationBootstrap {
       }
       added++;
     }
-    this.log.log(`Catálogo: ${this.catalog.length} permissões (${added} novas com os perfis por omissão)`);
+    this.log.log(`Catálogo: ${this.catalog.length} permissões (${added} novas; ${lockedNew} bloqueadas até o super admin libertar)`);
     this.invalidate();
   }
 
