@@ -5,8 +5,20 @@ import { RequestMethod } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ROLES_KEY } from '../auth/decorators/roles.decorator';
 import { Role } from '../users/models/role.enum';
+import { SuperAdminGuard } from '../super-admin/super-admin.guard';
 
-export type CatalogEntry = { key: string; area: string; label: string; tech: string; defaultRoles: string[] };
+const GUARDS_METADATA = '__guards__';
+const hasSuperAdminGuard = (target: any) => ((Reflect.getMetadata(GUARDS_METADATA, target) as any[]) || []).includes(SuperAdminGuard);
+
+export type CatalogEntry = {
+  key: string;
+  area: string;
+  label: string;
+  tech: string;
+  defaultRoles: string[];
+  /** rota protegida também por @SuperAdminOnly: só o super admin a usa, seja qual for a grelha */
+  superAdminOnly?: boolean;
+};
 type Snapshot = {
   at: number;
   /** profileId → permissões */
@@ -153,6 +165,7 @@ export class PermissionsService implements OnApplicationBootstrap {
           label: describe(RequestMethod[method], base, sub),
           tech: `${RequestMethod[method]} /${[base, sub].filter(Boolean).join('/')}`,
           defaultRoles: [...roles].sort(),
+          superAdminOnly: hasSuperAdminGuard(ctrl) || hasSuperAdminGuard(handler),
         });
       }
     }
