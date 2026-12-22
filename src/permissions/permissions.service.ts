@@ -65,7 +65,8 @@ function describe(method: string, base: string, sub: string): string {
   if (words.length) return `${verb} · ${words.join(' ')}`;
   const hasId = /:\w+/.test(sub);
   if (method === 'GET') return hasId ? 'Ver detalhe' : 'Ver lista';
-  return hasId ? `${verb}` : `${verb} novo`;
+  if (method === 'POST') return hasId ? verb : `${verb} novo`;
+  return verb;
 }
 
 /**
