@@ -1,7 +1,9 @@
+import { DataSource } from 'typeorm';
 import {
   Body,
   Controller,
   ForbiddenException,
+  BadRequestException,
   Get,
   Param,
   ParseIntPipe,
@@ -32,13 +34,38 @@ import { Order } from './models/order.entity';
 import { OrderFilterDto } from './dto/order-filter.dto';
 import { Request } from 'express';
 
+/** Mudanças de estado que a equipa pode fazer à mão (os pagamentos online mudam o estado por outro caminho) */
+const ORDER_TRANSITIONS: Record<string, string[]> = {
+  pending: ['confirmed', 'open', 'delivered', 'cancelled', 'failed'],
+  confirmed: ['open', 'delivered', 'cancelled'],
+  open: ['delivered', 'cancelled'],
+  delivered: ['refunded'],
+  failed: ['pending', 'cancelled'],
+  cancelled: [],
+  refunded: [],
+};
+
 @ApiTags('orders')
 @Controller('orders')
 export class OrdersController {
   constructor(
     private readonly ordersService: OrdersService,
     private readonly idempotency: OrderIdempotencyService,
+    private readonly db: DataSource,
   ) {}
+
+  /** Encomendas (ids) que têm produtos das lojas deste lojista */
+  private async shopOrderIds(user: User): Promise<Set<number>> {
+    const rows: { id: number }[] = await this.db.query(
+      `SELECT DISTINCT oi."orderId" AS id
+         FROM order_items oi
+         JOIN products p ON p.id = oi."productId"
+         JOIN shops s ON s.id = p."shopId"
+        WHERE s."userId" = $1`,
+      [user.id],
+    );
+    return new Set(rows.map((r) => Number(r.id)));
+  }
 
   @Post()
   @ApiCreatedResponse({ type: Order, description: 'Order created' })
@@ -78,16 +105,24 @@ export class OrdersController {
   // @ApiUnauthorizedResponse({ description: 'User not logged in' })
   // @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiOkResponse({ type: [Order], description: 'List of all sales' })
-  async getSales(): Promise<Order[]> {
-    return this.ordersService.getSales();
+  async getSales(@ReqUser() user: User): Promise<Order[]> {
+    const sales = await this.ordersService.getSales();
+    if (user?.role !== Role.Sales) return sales;
+    // o lojista só vê as vendas da(s) sua(s) loja(s)
+    const mine = await this.shopOrderIds(user);
+    return sales.filter((o) => mine.has(Number(o.id)));
   }
   @Roles(Role.Admin, Role.Manager, Role.Sales)
   @Get()
   // @ApiUnauthorizedResponse({ description: 'User not logged in' })
   // @ApiForbiddenResponse({ description: 'User not authorized' })
   @ApiOkResponse({ type: [Order], description: 'List of all orders' })
-  async getOrders(@Query() filters: OrderFilterDto): Promise<Order[]> {
-    return this.ordersService.getOrders(filters);
+  async getOrders(@Query() filters: OrderFilterDto, @ReqUser() user: User): Promise<Order[]> {
+    const orders = await this.ordersService.getOrders(filters);
+    if (user?.role !== Role.Sales) return orders;
+    // o lojista só vê as encomendas com produtos da(s) sua(s) loja(s)
+    const mine = await this.shopOrderIds(user);
+    return orders.filter((o) => mine.has(Number(o.id)));
   }
 
   /** Pendentes por assumir (alarme do admin) */
@@ -110,7 +145,7 @@ export class OrdersController {
     return this.ordersService.releaseOrder(id, user);
   }
 
-  @Roles(Role.Admin, Role.Manager, Role.Sales)
+  @Roles(Role.Admin, Role.Manager)
   @Get('/by-email')
   @ApiOkResponse({ type: [Order], description: "List of a customer's orders by email" })
   @ApiQuery({ name: 'email', required: true, type: String })
@@ -144,10 +179,15 @@ export class OrdersController {
     if (!checkUser && user.role === Role.Customer) {
       throw new ForbiddenException();
     }
+    // o lojista só abre encomendas com produtos da(s) sua(s) loja(s)
+    if (user.role === Role.Sales && !checkUser && !(await this.shopOrderIds(user)).has(id)) {
+      throw new ForbiddenException();
+    }
     return await this.ordersService.getOrder(id);
   }
 
-  @Roles(Role.Admin, Role.Manager, Role.Sales)
+  // alterar encomendas é da equipa Encontrar; o lojista aceita/recusa pela app da loja
+  @Roles(Role.Admin, Role.Manager)
   @Patch('/:id')
   @ApiBadRequestResponse({ description: 'Invalid order data' })
   @ApiNotFoundResponse({ description: 'Order not found' })
@@ -158,6 +198,13 @@ export class OrdersController {
     @Param('id', ParseIntPipe) id: number,
     @Body() body: OrderUpdateDto,
   ): Promise<Order> {
+    if (body?.status) {
+      const current = await this.ordersService.getOrder(id);
+      const allowed = ORDER_TRANSITIONS[current.status] || [];
+      if (body.status !== current.status && !allowed.includes(body.status)) {
+        throw new BadRequestException(`Não é possível passar a encomenda de "${current.status}" para "${body.status}".`);
+      }
+    }
     return await this.ordersService.updateOrder(id, body);
   }
 }

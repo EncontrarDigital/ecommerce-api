@@ -20,6 +20,7 @@ import { LoginAuditService } from './auth/login-audit.service';
 import { adminSessionLimits, ADMIN_IDLE_MS } from './auth/admin-session';
 import { RolesGuard } from './auth/guards/roles.guard';
 import { PermissionsModule } from './permissions/permissions.module';
+import { HideCostFieldsInterceptor } from './common/hide-cost-fields.interceptor';
 import { LocalFilesModule } from './local-files/local-files.module';
 import { ServiceErrorInterceptor } from './errors/service-error.interceptor';
 import { WishlistsModule } from './wishlists/wishlists.module';
@@ -155,6 +156,10 @@ import { ShopPortalModule } from './shop-portal/shop-portal.module';
     {
       provide: APP_INTERCEPTOR,
       useClass: ServiceErrorInterceptor,
+    },
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: HideCostFieldsInterceptor,
     },
   ],
 })

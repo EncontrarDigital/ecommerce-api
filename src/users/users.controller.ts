@@ -87,6 +87,8 @@ export class UsersController {
     return this.customersOverview.detail(id);
   }
 
+  // lista de utilizadores: só a equipa (antes era pública, sem sessão)
+  @Roles(Role.Admin, Role.Manager)
   @Get()
   @ApiOkResponse({
     type: [User],
@@ -125,6 +127,8 @@ export class UsersController {
     @ReqUser() viewer?: User,
   ): Promise<User> {
     await this.assertVisible(id, viewer);
+    const role = (update as any)?.role;
+    if (role && role !== Role.Admin) await this.assertNotLastAdmin(Number(id), viewer, 'mudar o perfil de');
     return await this.usersService.updateUser(id, update);
   }
 
@@ -155,6 +159,22 @@ export class UsersController {
   @ApiNotFoundResponse({ description: 'User not found' })
   async deleteUser(@Param('id') id: number, @ReqUser() viewer?: User): Promise<void> {
     await this.assertVisible(id, viewer);
+    if (viewer && Number(viewer.id) === Number(id)) {
+      throw new BadRequestException(['Não pode eliminar a sua própria conta']);
+    }
+    await this.assertNotLastAdmin(Number(id), viewer, 'eliminar');
     await this.usersService.deleteUser(id);
+  }
+
+  /** Nunca deixar a plataforma sem administradores ativos (o super admin não conta) */
+  private async assertNotLastAdmin(id: number, viewer: User | undefined, action: string) {
+    const target = await this.usersService.getUser(id).catch(() => null);
+    if (!target || target.role !== Role.Admin) return;
+    const admins = (await this.usersService.getUsers('exclude-customers' as any)).filter(
+      (u: any) => u.role === Role.Admin && !u.isBlocked && !isSuperAdminEmail(u.email),
+    );
+    if (admins.length <= 1 && !isSuperAdmin(viewer)) {
+      throw new BadRequestException([`Não é possível ${action} o último administrador`]);
+    }
   }
 }
