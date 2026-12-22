@@ -19,7 +19,7 @@ import { ReqUser } from '../auth/decorators/user.decorator';
 import { Role } from '../users/models/role.enum';
 import { User } from '../users/models/user.entity';
 import { PermissionsService } from './permissions.service';
-import { isSuperAdmin } from '../super-admin/super-admin';
+import { isSuperAdmin, superAdminEmails } from '../super-admin/super-admin';
 
 const BASE_ROLES = ['admin', 'manager', 'sales', 'shoper', 'customer', 'disabled'];
 const slug = (s: string) =>
@@ -81,8 +81,11 @@ export class PermissionsController {
     const rows = await this.db.query(
       `SELECT p.id, p.key, p.name, p.base_role AS "baseRole", p.builtin,
               COALESCE((SELECT json_agg(pp.permission) FROM profile_permissions pp WHERE pp.profile_id = p.id), '[]') AS permissions,
-              (SELECT count(*)::int FROM users u WHERE NOT u.is_deleted AND (u.profile_id = p.id OR (u.profile_id IS NULL AND p.builtin AND u.role::text = p.key))) AS users
+              (SELECT count(*)::int FROM users u WHERE NOT u.is_deleted AND (u.profile_id = p.id OR (u.profile_id IS NULL AND p.builtin AND u.role::text = p.key))
+                 AND NOT (lower(u.email) = ANY($1::text[]))) AS users
          FROM profiles p ORDER BY p.builtin DESC, p.id`,
+      // modo fantasma: o super admin nunca conta nas pessoas de um perfil (só ele se vê a si próprio)
+      [isSuperAdmin(viewer) ? [] : superAdminEmails()],
     );
     return vis ? rows.map((r: any) => ({ ...r, permissions: (r.permissions || []).filter((k: string) => vis.has(k)) })) : rows;
   }
