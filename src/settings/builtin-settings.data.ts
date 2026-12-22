@@ -4,6 +4,14 @@ import { SettingType } from './models/setting-type.enum';
 export const BUILTIN_SETTINGS: SettingCreateDto[] = [
   {
     builtin: true,
+    name: 'Mostrar produtos sem categoria',
+    description:
+      'Apps e website: mostrar os produtos que não estão em nenhuma categoria (pesquisa, listas e início)',
+    type: SettingType.Boolean,
+    defaultValue: 'true',
+  },
+  {
+    builtin: true,
     name: 'Currency',
     description: 'The currency to use for all prices',
     type: SettingType.Currency,

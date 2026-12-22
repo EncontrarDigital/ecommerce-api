@@ -18,6 +18,7 @@ import { Promotion } from '../promotions/models/promotion.entity';
 import { APPROVED, needsApproval, publicProductSql } from './product-approval';
 import { ShopMarginService } from '../shops/margin/shop-margin.service';
 import { FALLBACK_MARGIN_PCT, salePrice } from '../shops/margin/shop-margin';
+import { CatalogVisibilityService } from './catalog-visibility.service';
 
 @Injectable()
 export class ProductsService {
@@ -40,6 +41,8 @@ export class ProductsService {
     private readonly promotionsRepository: Repository<Promotion>,
 
     private readonly shopMargin: ShopMarginService,
+
+    private readonly catalogVisibility: CatalogVisibilityService,
   ) { }
 
   async getProducts(
@@ -112,6 +115,8 @@ export class ProductsService {
 
     if (onlyVisible || onlyVisible === undefined) {
       queryBuilder.andWhere(publicProductSql('product'));
+      const byCategory = await this.catalogVisibility.hiddenProductsSql('product');
+      if (byCategory) queryBuilder.andWhere(byCategory.sql, byCategory.params);
     }
 
     const products = await queryBuilder.orderBy('product.updated', 'DESC').getMany();
@@ -162,7 +167,7 @@ export class ProductsService {
     relations: ['shop', 'photos', 'attributes'],
     });
 
-    if (!product) {
+    if (!product || (!withHidden && (await this.catalogVisibility.isProductHidden(product.id)))) {
       throw new NotFoundError('product', 'id', id.toString());
     }
 
@@ -434,6 +439,8 @@ export class ProductsService {
     }
     if (onlyVisible || onlyVisible === undefined) {
       queryBuilder.andWhere(publicProductSql('product'));
+      const byCategory = await this.catalogVisibility.hiddenProductsSql('product');
+      if (byCategory) queryBuilder.andWhere(byCategory.sql, byCategory.params);
     }
 
     const [products, total] = await queryBuilder

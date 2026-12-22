@@ -10,6 +10,7 @@ import { NotRelatedError } from '../../errors/not-related.error';
 import { CategoryGroup } from './models/category-group.entity';
 import { ProductsService } from '../products/products.service';
 import { isPublicProduct } from '../products/product-approval';
+import { CatalogVisibilityService } from '../products/catalog-visibility.service';
 
 @Injectable()
 export class CategoriesService {
@@ -19,12 +20,28 @@ export class CategoriesService {
     @InjectRepository(CategoryGroup)
     private categoryGroupsRepository: Repository<CategoryGroup>,
     private productsService: ProductsService,
+    private catalogVisibility: CatalogVisibilityService,
   ) {}
 
-  async getCategories(withProducts = false): Promise<Category[]> {
-    return this.categoriesRepository.find({
+  async getCategories(withProducts = false, onlyActive = false): Promise<Category[]> {
+    const categories = await this.categoriesRepository.find({
       relations: ['parentCategory', ...(withProducts ? ['products'] : [])],
     });
+    if (!onlyActive) return categories;
+    const inactive = await this.catalogVisibility.inactiveCategoryIds();
+    return categories.filter((c) => !inactive.has(c.id));
+  }
+
+  /** Público: categoria desativada (ou filha de uma desativada) não existe */
+  async assertActive(id: number): Promise<void> {
+    if ((await this.catalogVisibility.inactiveCategoryIds()).has(Number(id))) {
+      throw new NotFoundError('category', 'id', id.toString());
+    }
+  }
+
+  /** Produtos visíveis ao público: aprovados, visíveis e não escondidos pelas categorias */
+  private async publicProducts(products: Product[]): Promise<Product[]> {
+    return this.catalogVisibility.filterProducts(products.filter((product) => isPublicProduct(product)));
   }
 
   async getCategory(
@@ -110,7 +127,9 @@ export class CategoriesService {
         category.groups.push(group);
       }
     }
-    return this.categoriesRepository.save(category);
+    const saved = await this.categoriesRepository.save(category);
+    this.catalogVisibility.invalidate();
+    return saved;
   }
 
   private async updateParentCategory(
@@ -124,6 +143,7 @@ export class CategoriesService {
   async deleteCategory(id: number): Promise<boolean> {
     await this.getCategory(id, false);
     await this.categoriesRepository.delete({ id });
+    this.catalogVisibility.invalidate();
     return true;
   }
 
@@ -154,6 +174,8 @@ export class CategoriesService {
     if (!category) {
       throw new NotFoundError('category', 'id', id.toString());
     }
+    if (!withHidden) await this.assertActive(category.id);
+    const inactive = withHidden ? new Set<number>() : await this.catalogVisibility.inactiveCategoryIds();
      
     // Collect products from this category
     let allProducts = [...category.products];
@@ -162,6 +184,7 @@ export class CategoriesService {
     if (category.childCategories && category.childCategories.length > 0) {
       
       for (const childCategory of category.childCategories) {
+        if (inactive.has(childCategory.id)) continue;
         
         const childWithProducts = await this.categoriesRepository.findOne({
           where: { id: childCategory.id },
@@ -189,8 +212,7 @@ export class CategoriesService {
     );
       
     if (!withHidden) {
-      const visibleProducts = uniqueProducts.filter((product) => isPublicProduct(product));
-      return visibleProducts;
+      return this.publicProducts(uniqueProducts);
     }
     
     return uniqueProducts;
@@ -222,6 +244,8 @@ export class CategoriesService {
     if (!category) {
       throw new NotFoundError('category', 'slug', slug);
     }
+    if (!withHidden) await this.assertActive(category.id);
+    const inactive = withHidden ? new Set<number>() : await this.catalogVisibility.inactiveCategoryIds();
     
     // Collect products from this category
     let allProducts = [...category.products];
@@ -229,6 +253,7 @@ export class CategoriesService {
     // If this category has child categories, get their products too
     if (category.childCategories && category.childCategories.length > 0) {
       for (const childCategory of category.childCategories) {
+        if (inactive.has(childCategory.id)) continue;
         const childWithProducts = await this.categoriesRepository.findOne({
           where: { id: childCategory.id },
           relations: [
@@ -253,7 +278,7 @@ export class CategoriesService {
     );
     
     if (!withHidden) {
-      return uniqueProducts.filter((product) => isPublicProduct(product));
+      return this.publicProducts(uniqueProducts);
     }
     return uniqueProducts;
   }
@@ -306,6 +331,8 @@ export class CategoriesService {
     if (!category) {
       throw new NotFoundError('category', 'id', id.toString());
     }
+    if (!withHidden) await this.assertActive(category.id);
+    const inactive = withHidden ? new Set<number>() : await this.catalogVisibility.inactiveCategoryIds();
      
     // Collect products from this category
     let allProducts = [...category.products];
@@ -313,6 +340,7 @@ export class CategoriesService {
     // If this category has child categories, get their products too
     if (category.childCategories && category.childCategories.length > 0) {    
       for (const childCategory of category.childCategories) {
+        if (inactive.has(childCategory.id)) continue;
        
         const childWithProducts = await this.categoriesRepository.findOne({
           where: { id: childCategory.id },
@@ -340,7 +368,7 @@ export class CategoriesService {
     );
     
     // Filter by visibility if needed
-    let products = withHidden ? uniqueProducts : uniqueProducts.filter((product) => isPublicProduct(product));
+    const products = withHidden ? uniqueProducts : await this.publicProducts(uniqueProducts);
     
     
     const total = products.length;

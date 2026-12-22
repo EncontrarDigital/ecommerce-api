@@ -10,6 +10,7 @@ import { PromotionUpdateDto } from './dto/promotion-update.dto';
 import { ProductsService } from '../products/products.service';
 import { Product } from '../products/models/product.entity';
 import { isPublicProduct } from '../products/product-approval';
+import { CatalogVisibilityService } from '../products/catalog-visibility.service';
 
 @Injectable()
 export class PromotionsService {
@@ -17,6 +18,7 @@ export class PromotionsService {
     @InjectRepository(Promotion)
     private promotionsRepository: Repository<Promotion>,
     private productsService: ProductsService,
+    private catalogVisibility: CatalogVisibilityService,
   ) {}
 
   async getPromotions(withProducts = false): Promise<Promotion[]> {
@@ -123,7 +125,7 @@ export class PromotionsService {
     let products = promotion.products;
     
     if (!withHidden) {
-      products = products.filter((product) => isPublicProduct(product));
+      products = await this.catalogVisibility.filterProducts(products.filter((product) => isPublicProduct(product)));
     }
     
     // Enrich products with promotion information
@@ -160,7 +162,7 @@ export class PromotionsService {
   ): Promise<Product[]> {
     const promotion = await this.getPromotionBySlug(slug, true);
     if (!withHidden) {
-      return promotion.products.filter((product) => isPublicProduct(product));
+      return this.catalogVisibility.filterProducts(promotion.products.filter((product) => isPublicProduct(product)));
     }
     return promotion.products;
   }
