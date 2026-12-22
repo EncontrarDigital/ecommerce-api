@@ -5,6 +5,7 @@ import { Product } from '../../catalog/products/models/product.entity';
 import { Shop } from '../../catalog/shops/models/shop.entity';
 import { Promotion } from '../../catalog/promotions/models/promotion.entity';
 import { isPublicProduct, publicProductSql } from '../../catalog/products/product-approval';
+import { CatalogVisibilityService } from '../../catalog/products/catalog-visibility.service';
 
 @Injectable()
 export class KnowledgeBaseService {
@@ -15,6 +16,7 @@ export class KnowledgeBaseService {
     private readonly shopRepository: Repository<Shop>,
     @InjectRepository(Promotion)
     private readonly promotionRepository: Repository<Promotion>,
+    private readonly catalogVisibility: CatalogVisibilityService,
   ) {}
 
   async searchPromotions(): Promise<{ text: string; products: any[] } | null> {
@@ -46,6 +48,7 @@ export class KnowledgeBaseService {
       }
 
       // Collect all products from active promotions
+      const hiddenByCategory = await this.catalogVisibility.hiddenProductIds();
       const allProducts: Product[] = [];
       const productPromotionMap = new Map<number, { promotion: Promotion; discount: number }>();
 
@@ -53,7 +56,7 @@ export class KnowledgeBaseService {
         if (promotion.products && promotion.products.length > 0) {
           promotion.products.forEach(product => {
             // Only include visible products with stock
-            if (isPublicProduct(product) && product.stock > 0) {
+            if (isPublicProduct(product) && product.stock > 0 && !hiddenByCategory.has(Number(product.id))) {
               allProducts.push(product);
               productPromotionMap.set(product.id, {
                 promotion,
@@ -140,6 +143,8 @@ export class KnowledgeBaseService {
 
       // Only show visible products with stock > 0
       queryBuilder.andWhere(publicProductSql('product'));
+      const byCategory = await this.catalogVisibility.hiddenProductsSql('product');
+      if (byCategory) queryBuilder.andWhere(byCategory.sql, byCategory.params);
       queryBuilder.andWhere('product.stock > :minStock', { minStock: 0 });
 
       // Add WHERE conditions with OR between them
@@ -402,6 +407,8 @@ export class KnowledgeBaseService {
         .leftJoinAndSelect('product.photos', 'photos')
         .where(publicProductSql('product'))
         .andWhere('product.price > :minPrice', { minPrice: 0 });
+      const byCategory = await this.catalogVisibility.hiddenProductsSql('product');
+      if (byCategory) queryBuilder.andWhere(byCategory.sql, byCategory.params);
 
       // If keywords provided, filter by them
       if (keywords && keywords.length > 0) {
@@ -523,6 +530,8 @@ export class KnowledgeBaseService {
         .leftJoinAndSelect('product.photos', 'photos')
         .where(publicProductSql('product'))
         .andWhere('product.price > :minPrice', { minPrice: 0 });
+      const byCategory = await this.catalogVisibility.hiddenProductsSql('product');
+      if (byCategory) queryBuilder.andWhere(byCategory.sql, byCategory.params);
 
       // If keywords provided, filter by them
       if (keywords && keywords.length > 0) {

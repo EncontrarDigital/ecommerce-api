@@ -16,6 +16,7 @@ import { NotificationsModule } from '../../notifications/notification.module';
 import { RedisModule } from '../../redis/redis.module';
 import { ProductApprovalController } from './product-approval.controller';
 import { ProductApprovalService } from './product-approval.service';
+import { CatalogVisibilityService } from './catalog-visibility.service';
 
 @Module({
   imports: [
@@ -28,9 +29,10 @@ import { ProductApprovalService } from './product-approval.service';
     RedisModule,
   ],
   controllers: [ProductApprovalController, ProductsController],
-  providers: [ProductsService, ProductsExporter, ProductsImporter, ProductApprovalService],
+  providers: [ProductsService, ProductsExporter, ProductsImporter, ProductApprovalService, CatalogVisibilityService],
   exports: [
     ProductsService,
+    CatalogVisibilityService,
     ProductsExporter,
     ProductsImporter,
     ProductPhotosModule,

@@ -31,6 +31,8 @@ import { CategoryGroup } from './models/category-group.entity';
 import { User } from '../../users/models/user.entity';
 import { ReqUser } from '../../auth/decorators/user.decorator';
 
+const isStaff = (user?: User) => !!user && [Role.Admin, Role.Manager, Role.Sales].includes(user.role);
+
 @ApiTags('categories')
 @Controller('categories')
 export class CategoriesController {
@@ -38,8 +40,9 @@ export class CategoriesController {
 
   @Get()
   @ApiOkResponse({ type: [Category], description: 'List of all categories' })
-  async getCategories(): Promise<Category[]> {
-    return this.categoriesService.getCategories();
+  async getCategories(@ReqUser() user?: User): Promise<Category[]> {
+    // Equipa vê todas (incluindo desativadas); apps e website só as ativas
+    return this.categoriesService.getCategories(false, !isStaff(user));
   }
 
   @Get('/groups')
@@ -54,8 +57,14 @@ export class CategoriesController {
   @Get('/:id')
   @ApiNotFoundResponse({ description: 'Category not found' })
   @ApiOkResponse({ type: Category, description: 'Category with given id' })
-  async getCategory(@Param('id', ParseIntPipe) id: number): Promise<Category> {
-    return await this.categoriesService.getCategory(id);
+  async getCategory(@Param('id', ParseIntPipe) id: number, @ReqUser() user?: User): Promise<Category> {
+    if (!isStaff(user)) await this.categoriesService.assertActive(id);
+    const category = await this.categoriesService.getCategory(id);
+    if (!isStaff(user) && category.childCategories?.length) {
+      const active = new Set((await this.categoriesService.getCategories(false, true)).map((c) => c.id));
+      category.childCategories = category.childCategories.filter((c) => active.has(c.id));
+    }
+    return category;
   }
 
   @Roles(Role.Admin, Role.Manager)

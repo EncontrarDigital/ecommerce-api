@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsBoolean, IsNotEmpty, IsNumber, IsOptional, IsString, Min } from 'class-validator';
 
 export class CategoryCreateDto {
   @IsString()
@@ -32,4 +32,12 @@ export class CategoryCreateDto {
   @IsNumber()
   @IsOptional()
   parentCategoryId?: number;
+
+  @IsBoolean()
+  @IsOptional()
+  active?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  hideProducts?: boolean;
 }

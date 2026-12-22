@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsNotEmpty,
   IsNotEmptyObject,
   IsNumber,
@@ -50,4 +51,12 @@ export class CategoryUpdateDto {
   @IsNotEmptyObject({ nullable: false }, { each: true })
   @Type(() => CategoryGroupDto)
   groups?: CategoryGroupDto[];
+
+  @IsBoolean()
+  @IsOptional()
+  active?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  hideProducts?: boolean;
 }

@@ -54,6 +54,14 @@ export class Category {
 
   @Column({ type: 'double precision', default: 0 })
   service_fee: number;
+
+  /** Desativada pelo admin: não aparece nas apps nem no website (subcategorias incluídas) */
+  @Column({ default: true })
+  active: boolean;
+
+  /** Com a categoria desativada, esconder também os produtos que só existem nela */
+  @Column({ name: 'hide_products', default: true })
+  hideProducts: boolean;
   
   @ManyToOne(() => Category, (category) => category.childCategories, {
     onDelete: 'SET NULL',
