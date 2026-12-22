@@ -267,6 +267,11 @@ export class PermissionsService implements OnApplicationBootstrap {
   }
 
   async setLock(key: string, locked: boolean | null) {
+    // ao tirar o cadeado ninguém fica com acesso: o super admin marca depois, perfil a perfil
+    if (locked === false && (await this.isLocked(key))) {
+      await this.db.query(`DELETE FROM profile_permissions WHERE permission = $1`, [key]);
+      await this.db.query(`DELETE FROM user_permission_overrides WHERE permission = $1 AND allowed = true`, [key]);
+    }
     await this.db.query(`UPDATE permissions_catalog SET super_admin_only = $2 WHERE key = $1`, [key, locked]);
     this.invalidate();
   }
