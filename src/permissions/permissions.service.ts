@@ -195,7 +195,8 @@ export class PermissionsService implements OnApplicationBootstrap {
       if (knownSet.has(c.key)) continue;
       // Funcionalidade nova (o catálogo já existia): nasce bloqueada, só o super admin a vê, até ele a libertar
       // no ecrã. Os perfis recebem já as permissões do código, para valerem no dia em que for libertada.
-      if (firstSync === false) {
+      // o próprio ecrã de perfis e permissões começa reservado ao super admin (decisão do produto)
+      if (firstSync === false || c.key.startsWith('Permissions.')) {
         await this.db.query(`UPDATE permissions_catalog SET super_admin_only = true WHERE key = $1 AND super_admin_only IS NULL`, [c.key]);
         lockedNew++;
       }
