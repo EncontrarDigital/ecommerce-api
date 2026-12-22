@@ -180,7 +180,8 @@ export class PermissionsService implements OnApplicationBootstrap {
   private async syncCatalog() {
     const known: { key: string }[] = await this.db.query(`SELECT key FROM permissions_catalog`);
     const knownSet = new Set(known.map((k) => k.key));
-    const firstSync = knownSet.size === 0;
+    // primeira vez da API Nest neste ambiente (as chaves do Core não contam): tudo o que já existe fica libertado
+    const firstSync = ![...knownSet].some((k) => !k.startsWith('Core.'));
     let lockedNew = 0;
     const profiles: { id: number; key: string }[] = await this.db.query(`SELECT id, key FROM profiles WHERE builtin`);
     const idByKey = new Map(profiles.map((p) => [p.key, Number(p.id)]));
