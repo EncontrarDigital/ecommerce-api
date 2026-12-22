@@ -19,6 +19,7 @@ import { ReqUser } from '../auth/decorators/user.decorator';
 import { Role } from '../users/models/role.enum';
 import { User } from '../users/models/user.entity';
 import { PermissionsService } from './permissions.service';
+import { isSuperAdmin } from '../super-admin/super-admin';
 
 const BASE_ROLES = ['admin', 'manager', 'sales', 'shoper', 'customer', 'disabled'];
 const slug = (s: string) =>
@@ -36,6 +37,16 @@ const slug = (s: string) =>
 export class PermissionsController {
   constructor(private readonly perms: PermissionsService, private readonly db: DataSource) {}
 
+  /**
+   * O que quem está a editar pode ver e atribuir: o super admin vê tudo (e os bloqueios);
+   * os outros só veem as permissões que eles próprios têm e nunca as bloqueadas (não sabem que existem).
+   */
+  private async visibleKeys(viewer?: User): Promise<Set<string> | null> {
+    if (!viewer) throw new UnauthorizedException(['unauthorized']);
+    if (isSuperAdmin(viewer)) return null;
+    return new Set(await this.perms.effective(viewer));
+  }
+
   /** Permissões efetivas de quem está autenticado (o admin usa para menus e botões) */
   @Get('/me')
   async me(@ReqUser() user?: User) {
@@ -45,25 +56,41 @@ export class PermissionsController {
 
   @Roles(Role.Admin)
   @Get('/catalog')
-  catalog() {
-    return this.perms.fullCatalog();
+  async catalog(@ReqUser() viewer?: User) {
+    const vis = await this.visibleKeys(viewer);
+    const all = await this.perms.catalogWithLocks();
+    if (!vis) return all.map((c) => ({ ...c, superAdminOnly: c.locked }));
+    return all.filter((c) => !c.locked && vis.has(c.key)).map(({ locked, superAdminOnly, ...c }) => c);
+  }
+
+  /** Super admin: bloquear (só ele) ou desbloquear uma permissão; null volta ao que diz o código */
+  @Roles(Role.Admin)
+  @Put('/locks')
+  async setLock(@ReqUser() viewer: User, @Body() body: { permission: string; locked: boolean | null }) {
+    if (!isSuperAdmin(viewer)) throw new NotFoundException(['not found']);
+    const valid = new Set((await this.perms.fullCatalog()).map((c) => c.key));
+    if (!valid.has(body?.permission)) throw new BadRequestException(['Permissão desconhecida']);
+    await this.perms.setLock(body.permission, body.locked === null ? null : !!body.locked);
+    return { ok: true };
   }
 
   @Roles(Role.Admin)
   @Get('/profiles')
-  async profiles() {
+  async profiles(@ReqUser() viewer?: User) {
+    const vis = await this.visibleKeys(viewer);
     const rows = await this.db.query(
       `SELECT p.id, p.key, p.name, p.base_role AS "baseRole", p.builtin,
               COALESCE((SELECT json_agg(pp.permission) FROM profile_permissions pp WHERE pp.profile_id = p.id), '[]') AS permissions,
               (SELECT count(*)::int FROM users u WHERE NOT u.is_deleted AND (u.profile_id = p.id OR (u.profile_id IS NULL AND p.builtin AND u.role::text = p.key))) AS users
          FROM profiles p ORDER BY p.builtin DESC, p.id`,
     );
-    return rows;
+    return vis ? rows.map((r: any) => ({ ...r, permissions: (r.permissions || []).filter((k: string) => vis.has(k)) })) : rows;
   }
 
   @Roles(Role.Admin)
   @Post('/profiles')
-  async createProfile(@Body() body: { name: string; baseRole: string; copyFrom?: number }) {
+  async createProfile(@Body() body: { name: string; baseRole: string; copyFrom?: number }, @ReqUser() viewer?: User) {
+    const vis = await this.visibleKeys(viewer);
     const name = String(body?.name || '').trim();
     if (!name) throw new BadRequestException(['Indica o nome do perfil']);
     if (!BASE_ROLES.includes(body.baseRole)) throw new BadRequestException(['Perfil de base inválido']);
@@ -80,6 +107,10 @@ export class PermissionsController {
         `INSERT INTO profile_permissions (profile_id, permission) SELECT $1, permission FROM profile_permissions WHERE profile_id = $2`,
         [row.id, source],
       );
+      if (vis) {
+        // quem não é super admin cria perfis só com o que ele próprio tem
+        await this.db.query(`DELETE FROM profile_permissions WHERE profile_id = $1 AND NOT (permission = ANY($2))`, [row.id, [...vis]]);
+      }
     }
     this.perms.invalidate();
     return { id: Number(row.id), key };
@@ -109,9 +140,19 @@ export class PermissionsController {
 
   @Roles(Role.Admin)
   @Put('/profiles/:id/permissions')
-  async setProfilePermissions(@Param('id', ParseIntPipe) id: number, @Body() body: { permissions: string[] }) {
+  async setProfilePermissions(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { permissions: string[] },
+    @ReqUser() viewer?: User,
+  ) {
+    const vis = await this.visibleKeys(viewer);
     const valid = new Set((await this.perms.fullCatalog()).map((c) => c.key));
-    const list = [...new Set((body?.permissions || []).filter((p) => valid.has(p)))];
+    let list = [...new Set((body?.permissions || []).filter((p) => valid.has(p) && (!vis || vis.has(p))))];
+    if (vis) {
+      // quem não é super admin só mexe no que vê: o resto do perfil fica como estava
+      const current: { permission: string }[] = await this.db.query(`SELECT permission FROM profile_permissions WHERE profile_id = $1`, [id]);
+      list = [...new Set([...list, ...current.map((c) => c.permission).filter((k) => !vis.has(k))])];
+    }
     await this.db.transaction(async (m) => {
       await m.query(`DELETE FROM profile_permissions WHERE profile_id = $1`, [id]);
       for (const p of list) await m.query(`INSERT INTO profile_permissions (profile_id, permission) VALUES ($1,$2)`, [id, p]);
@@ -122,15 +163,17 @@ export class PermissionsController {
 
   @Roles(Role.Admin)
   @Get('/users/:id')
-  async userPermissions(@Param('id', ParseIntPipe) id: number) {
+  async userPermissions(@Param('id', ParseIntPipe) id: number, @ReqUser() viewer?: User) {
+    const vis = viewer ? await this.visibleKeys(viewer) : null;
     const [u] = await this.db.query(`SELECT id, role::text AS role, profile_id FROM users WHERE id = $1`, [id]);
     if (!u) throw new NotFoundException(['Utilizador não encontrado']);
     const overrides = await this.db.query(`SELECT permission, allowed FROM user_permission_overrides WHERE user_id = $1`, [id]);
+    const effective = await this.perms.effective({ id, role: u.role });
     return {
       profileId: u.profile_id == null ? null : Number(u.profile_id),
       role: u.role,
-      overrides,
-      effective: await this.perms.effective({ id, role: u.role }),
+      overrides: vis ? overrides.filter((o: any) => vis.has(o.permission)) : overrides,
+      effective: vis ? effective.filter((k) => vis.has(k)) : effective,
     };
   }
 
@@ -140,8 +183,10 @@ export class PermissionsController {
   async setUserPermissions(
     @Param('id', ParseIntPipe) id: number,
     @Body() body: { profileId?: number | null; overrides?: { permission: string; allowed: boolean }[] },
+    @ReqUser() viewer?: User,
   ) {
-    const valid = new Set((await this.perms.fullCatalog()).map((c) => c.key));
+    const vis = await this.visibleKeys(viewer);
+    const valid = new Set((await this.perms.fullCatalog()).map((c) => c.key).filter((k) => !vis || vis.has(k)));
     await this.db.transaction(async (m) => {
       if (body.profileId !== undefined) {
         if (body.profileId === null) {
@@ -149,11 +194,18 @@ export class PermissionsController {
         } else {
           const [p] = await m.query(`SELECT id, key, base_role, builtin FROM profiles WHERE id = $1`, [body.profileId]);
           if (!p) throw new NotFoundException(['Perfil não encontrado']);
+          if (vis) {
+            // ninguém dá a outra pessoa um perfil com mais do que ele próprio tem
+            const pp: { permission: string }[] = await m.query(`SELECT permission FROM profile_permissions WHERE profile_id = $1`, [p.id]);
+            if (pp.some((x) => !vis.has(x.permission))) throw new BadRequestException(['Não podes atribuir um perfil com permissões que não tens']);
+          }
           await m.query(`UPDATE users SET profile_id = $2, role = $3 WHERE id = $1`, [id, p.builtin ? null : p.id, p.base_role]);
         }
       }
       if (body.overrides) {
-        await m.query(`DELETE FROM user_permission_overrides WHERE user_id = $1`, [id]);
+        // só apaga as exceções que quem edita consegue ver
+        if (vis) await m.query(`DELETE FROM user_permission_overrides WHERE user_id = $1 AND permission = ANY($2)`, [id, [...vis]]);
+        else await m.query(`DELETE FROM user_permission_overrides WHERE user_id = $1`, [id]);
         for (const o of body.overrides) {
           if (!valid.has(o.permission)) continue;
           await m.query(`INSERT INTO user_permission_overrides (user_id, permission, allowed) VALUES ($1,$2,$3)`, [id, o.permission, !!o.allowed]);
@@ -161,7 +213,7 @@ export class PermissionsController {
       }
     });
     this.perms.invalidate();
-    return this.userPermissions(id);
+    return this.userPermissions(id, viewer);
   }
 
   /** Modo sombra: onde a decisão nova seria diferente da antiga (deve estar vazio antes de ligar) */
