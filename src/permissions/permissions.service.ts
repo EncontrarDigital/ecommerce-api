@@ -1,0 +1,196 @@
+import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
+import { PATH_METADATA, METHOD_METADATA } from '@nestjs/common/constants';
+import { RequestMethod } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import { ROLES_KEY } from '../auth/decorators/roles.decorator';
+import { Role } from '../users/models/role.enum';
+
+export type CatalogEntry = { key: string; area: string; label: string; defaultRoles: string[] };
+type Snapshot = {
+  at: number;
+  /** profileId → permissões */
+  profilePerms: Map<number, Set<string>>;
+  /** chave do perfil base (admin, manager…) → id */
+  profileByKey: Map<string, number>;
+  /** userId → profileId (só quem tem perfil próprio) */
+  userProfile: Map<number, number>;
+  /** userId → (permissão → permitido) */
+  overrides: Map<number, Map<string, boolean>>;
+};
+
+const TTL_MS = 60_000;
+
+const AREA_LABEL: Record<string, string> = {
+  Orders: 'Encomendas', Products: 'Produtos', Users: 'Utilizadores', Shops: 'Lojas', Categories: 'Categorias',
+  Promotions: 'Promoções', Settings: 'Configurações', Returns: 'Devoluções', Reports: 'Relatórios',
+  Cashouts: 'Pagamentos (saques e reembolsos)', AppStores: 'Lojas de apps', Communications: 'Comunicação',
+  Campaigns: 'Campanhas', DeliverySettings: 'Entregas', PaymentMethods: 'Métodos de pagamento',
+  DeliveryMethods: 'Métodos de entrega', Pages: 'Páginas', Faq: 'FAQ', Banners: 'Banners',
+};
+
+/**
+ * Perfis e permissões editáveis no admin (sem deploy).
+ * Cada rota protegida por @Roles(...) é uma permissão: chave "Controller.metodo". No arranque, as permissões
+ * novas recebem por omissão os perfis que o código já aceitava, por isso nada muda até alguém editar.
+ */
+@Injectable()
+export class PermissionsService implements OnApplicationBootstrap {
+  private readonly log = new Logger('Permissões');
+  private catalog: CatalogEntry[] = [];
+  private snap: Snapshot | null = null;
+  private loading: Promise<Snapshot> | null = null;
+  /** divergências do modo sombra: chave "perfil|permissão" → contagem */
+  readonly divergences = new Map<string, { old: boolean; neu: boolean; count: number; lastAt: string }>();
+
+  constructor(
+    private readonly discovery: DiscoveryService,
+    private readonly scanner: MetadataScanner,
+    private readonly reflector: Reflector,
+    private readonly db: DataSource,
+  ) {}
+
+  get mode(): 'shadow' | 'enforce' {
+    return process.env.PERMISSIONS_MODE === 'enforce' ? 'enforce' : 'shadow';
+  }
+
+  static keyFor(controller: Function, handler: Function): string {
+    return `${controller.name.replace(/Controller$/, '')}.${handler.name}`;
+  }
+
+  async onApplicationBootstrap() {
+    this.catalog = this.buildCatalog();
+    try {
+      await this.syncCatalog();
+    } catch (e: any) {
+      this.log.warn(`Catálogo não sincronizado (migration 12 aplicada?): ${e?.message}`);
+    }
+  }
+
+  getCatalog(): CatalogEntry[] {
+    return this.catalog;
+  }
+
+  private buildCatalog(): CatalogEntry[] {
+    const out: CatalogEntry[] = [];
+    for (const wrapper of this.discovery.getControllers()) {
+      const instance = wrapper.instance;
+      const ctrl = wrapper.metatype as Function;
+      if (!instance || !ctrl) continue;
+      const base = String(Reflect.getMetadata(PATH_METADATA, ctrl) ?? '').replace(/^\/|\/$/g, '');
+      const proto = Object.getPrototypeOf(instance);
+      for (const name of this.scanner.getAllMethodNames(proto)) {
+        const handler = proto[name];
+        const roles = this.reflector.getAllAndOverride<Role[]>(ROLES_KEY, [handler, ctrl]);
+        if (!roles?.length) continue;
+        const method = Reflect.getMetadata(METHOD_METADATA, handler);
+        if (method === undefined) continue;
+        const sub = String(Reflect.getMetadata(PATH_METADATA, handler) ?? '').replace(/^\/|\/$/g, '');
+        const areaKey = ctrl.name.replace(/Controller$/, '');
+        out.push({
+          key: PermissionsService.keyFor(ctrl, handler),
+          area: AREA_LABEL[areaKey] || areaKey,
+          label: `${RequestMethod[method]} /${[base, sub].filter(Boolean).join('/')}`,
+          defaultRoles: [...roles].sort(),
+        });
+      }
+    }
+    return out.sort((a, b) => a.area.localeCompare(b.area) || a.label.localeCompare(b.label));
+  }
+
+  /** Grava o catálogo e dá às permissões novas os perfis que o código aceitava (só da primeira vez) */
+  private async syncCatalog() {
+    const known: { key: string }[] = await this.db.query(`SELECT key FROM permissions_catalog`);
+    const knownSet = new Set(known.map((k) => k.key));
+    const profiles: { id: number; key: string }[] = await this.db.query(`SELECT id, key FROM profiles WHERE builtin`);
+    const idByKey = new Map(profiles.map((p) => [p.key, Number(p.id)]));
+    let added = 0;
+    for (const c of this.catalog) {
+      await this.db.query(
+        `INSERT INTO permissions_catalog (key, area, label, default_roles, seen_at) VALUES ($1,$2,$3,$4,now())
+         ON CONFLICT (key) DO UPDATE SET area = EXCLUDED.area, label = EXCLUDED.label, default_roles = EXCLUDED.default_roles, seen_at = now()`,
+        [c.key, c.area, c.label, c.defaultRoles.join(',')],
+      );
+      if (knownSet.has(c.key)) continue;
+      for (const role of c.defaultRoles) {
+        const pid = idByKey.get(role);
+        if (pid) {
+          await this.db.query(`INSERT INTO profile_permissions (profile_id, permission) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [pid, c.key]);
+        }
+      }
+      added++;
+    }
+    this.log.log(`Catálogo: ${this.catalog.length} permissões (${added} novas com os perfis por omissão)`);
+    this.invalidate();
+  }
+
+  invalidate() {
+    this.snap = null;
+  }
+
+  private async get(): Promise<Snapshot> {
+    if (this.snap && Date.now() - this.snap.at < TTL_MS) return this.snap;
+    if (!this.loading) {
+      this.loading = this.load()
+        .then((s) => (this.snap = s))
+        .finally(() => (this.loading = null));
+    }
+    return this.loading;
+  }
+
+  private async load(): Promise<Snapshot> {
+    const [perms, profiles, users, overrides] = await Promise.all([
+      this.db.query(`SELECT profile_id, permission FROM profile_permissions`),
+      this.db.query(`SELECT id, key FROM profiles`),
+      this.db.query(`SELECT id, profile_id FROM users WHERE profile_id IS NOT NULL`),
+      this.db.query(`SELECT user_id, permission, allowed FROM user_permission_overrides`),
+    ]);
+    const profilePerms = new Map<number, Set<string>>();
+    for (const r of perms) {
+      const id = Number(r.profile_id);
+      if (!profilePerms.has(id)) profilePerms.set(id, new Set());
+      profilePerms.get(id)!.add(r.permission);
+    }
+    const ov = new Map<number, Map<string, boolean>>();
+    for (const r of overrides) {
+      const id = Number(r.user_id);
+      if (!ov.has(id)) ov.set(id, new Map());
+      ov.get(id)!.set(r.permission, !!r.allowed);
+    }
+    return {
+      at: Date.now(),
+      profilePerms,
+      profileByKey: new Map(profiles.map((p: any) => [p.key, Number(p.id)])),
+      userProfile: new Map(users.map((u: any) => [Number(u.id), Number(u.profile_id)])),
+      overrides: ov,
+    };
+  }
+
+  /** Perfil efetivo: o próprio do utilizador ou o perfil de base com a chave do seu role */
+  async profileIdOf(user: { id?: number; role?: string }): Promise<number | null> {
+    const s = await this.get();
+    return (user.id && s.userProfile.get(Number(user.id))) || s.profileByKey.get(String(user.role)) || null;
+  }
+
+  async has(user: { id?: number; role?: string }, permission: string): Promise<boolean> {
+    const s = await this.get();
+    const o = user.id ? s.overrides.get(Number(user.id))?.get(permission) : undefined;
+    if (o !== undefined) return o;
+    const pid = (user.id && s.userProfile.get(Number(user.id))) || s.profileByKey.get(String(user.role));
+    return !!pid && !!s.profilePerms.get(pid)?.has(permission);
+  }
+
+  /** Todas as permissões efetivas de um utilizador (para o admin mostrar menus e botões) */
+  async effective(user: { id?: number; role?: string }): Promise<string[]> {
+    const out: string[] = [];
+    for (const c of this.catalog) if (await this.has(user, c.key)) out.push(c.key);
+    return out;
+  }
+
+  recordDivergence(role: string, permission: string, old: boolean, neu: boolean) {
+    const k = `${role}|${permission}`;
+    const cur = this.divergences.get(k);
+    this.divergences.set(k, { old, neu, count: (cur?.count || 0) + 1, lastAt: new Date().toISOString() });
+    if (!cur) this.log.warn(`Modo sombra: ${role} em ${permission} → antes ${old ? 'permitido' : 'negado'}, novo ${neu ? 'permitido' : 'negado'}`);
+  }
+}
