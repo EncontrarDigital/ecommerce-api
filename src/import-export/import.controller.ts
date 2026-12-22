@@ -1,3 +1,7 @@
+import { ReqUser } from '../auth/decorators/user.decorator';
+import { User } from '../users/models/user.entity';
+import { isSuperAdmin } from '../super-admin/super-admin';
+import { ForbiddenException } from '@nestjs/common';
 import {
   Body,
   Controller,
@@ -73,7 +77,12 @@ export class ImportController {
     )
     file: Express.Multer.File,
     @Body() data: ImportDto,
+    @ReqUser() user?: User,
   ) {
+    // apagar todos os dados antes de importar é só do super admin (o admin não tem os poderes do super admin)
+    if (data.clear === 'true' && !isSuperAdmin(user)) {
+      throw new ForbiddenException(['Só o super admin pode apagar os dados antes de importar']);
+    }
     return await this.importService.import(
       file.buffer,
       file.mimetype,

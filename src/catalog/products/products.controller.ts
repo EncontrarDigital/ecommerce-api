@@ -130,6 +130,11 @@ export class ProductsController {
     @ReqUser() user: User,
   ): Promise<Product> {
     await assertCanEditProduct(this.db, id, user);
+    if (user?.role === Role.Sales) {
+      // o lojista não define o preço de venda nem a comissão: o preço vem do preço de compra + margem da loja
+      delete (product as any).price;
+      delete (product as any).comission;
+    }
     const updated = await this.productsService.updateProduct(id, product);
     await resubmitIfRejected(this.db, id, user);
     return updated;
