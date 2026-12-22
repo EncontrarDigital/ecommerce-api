@@ -6,7 +6,7 @@ import { DataSource } from 'typeorm';
 import { ROLES_KEY } from '../auth/decorators/roles.decorator';
 import { Role } from '../users/models/role.enum';
 
-export type CatalogEntry = { key: string; area: string; label: string; defaultRoles: string[] };
+export type CatalogEntry = { key: string; area: string; label: string; tech: string; defaultRoles: string[] };
 type Snapshot = {
   at: number;
   /** profileId → permissões */
@@ -22,12 +22,51 @@ type Snapshot = {
 const TTL_MS = 60_000;
 
 const AREA_LABEL: Record<string, string> = {
-  Orders: 'Encomendas', Products: 'Produtos', Users: 'Utilizadores', Shops: 'Lojas', Categories: 'Categorias',
-  Promotions: 'Promoções', Settings: 'Configurações', Returns: 'Devoluções', Reports: 'Relatórios',
-  Cashouts: 'Pagamentos (saques e reembolsos)', AppStores: 'Lojas de apps', Communications: 'Comunicação',
-  Campaigns: 'Campanhas', DeliverySettings: 'Entregas', PaymentMethods: 'Métodos de pagamento',
-  DeliveryMethods: 'Métodos de entrega', Pages: 'Páginas', Faq: 'FAQ', Banners: 'Banners',
+  Address: 'Moradas e zonas', Analytics: 'App Analytics', AppStores: 'Lojas de apps (avaliações)', AttributeTypes: 'Atributos de produto',
+  Audience: 'Audiência (site e apps)', Auth: 'Contas (desbloqueio)', Banners: 'Banners', Campaigns: 'Campanhas',
+  CashoutsAdmin: 'Levantamentos e reembolsos WiPay', Categories: 'Categorias', Categorization: 'Categorizar produtos',
+  CategoryPhotos: 'Imagens das categorias', Chat: 'Chatbot', Codes: 'Códigos', Communications: 'Comunicação (email e contactos)',
+  Dashboard: 'Dashboard', DeliveryMethods: 'Métodos de entrega', DeliverySettings: 'Entregas', Export: 'Exportar dados',
+  Faqs: 'FAQs', Import: 'Importar dados', Notifications: 'Notificações', OperationLog: 'Registo de operações',
+  OperationLogsReport: 'Relatório de operações', OrderImport: 'Importar encomendas', Orders: 'Encomendas', Pages: 'Páginas',
+  PaymentMethods: 'Métodos de pagamento', PaymentsAdmin: 'Pagamentos online', Permissions: 'Perfis e permissões',
+  PlatformStatus: 'Estado da plataforma', ProductApproval: 'Aprovação de produtos', ProductPhotos: 'Fotos de produtos',
+  ProductRatingPhotos: 'Fotos das avaliações', ProductRatings: 'Avaliações de produtos', Products: 'Produtos',
+  Promotions: 'Promoções', Returns: 'Devoluções', SearchTags: 'Tags de pesquisa', Settings: 'Definições',
+  ShopkeeperSales: 'Vendas dos lojistas', ShopPortal: 'A minha loja (lojista)', Shops: 'Lojas', SplashScreens: 'Splash screens',
+  Users: 'Utilizadores e clientes', Wishlists: 'Listas de desejos',
 };
+
+const VERB: Record<string, string> = { GET: 'Ver', POST: 'Criar', PUT: 'Alterar', PATCH: 'Alterar', DELETE: 'Apagar' };
+const WORDS: Record<string, string> = {
+  status: 'estado', photos: 'fotos', products: 'produtos', block: 'bloquear', overview: 'resumo', claim: 'assumir',
+  release: 'libertar', reorder: 'ordenar', image: 'imagem', toggle: 'ativar/desativar', resolve: 'resolver',
+  transactions: 'transações', 'refund-info': 'dados de reembolso', orders: 'encomendas', sales: 'vendas', my: 'minhas',
+  unclaimed: 'por assumir', 'by-email': 'por email', approve: 'aprovar', reject: 'rejeitar', count: 'contagem', margin: 'margem',
+  icon: 'ícone', reply: 'responder', reviews: 'avaliações', sync: 'sincronizar', import: 'importar', preview: 'pré-visualizar',
+  'template-data': 'modelo', attributes: 'atributos', 'missing-photos': 'fotos em falta', 'uncategorized-ids': 'sem categoria',
+  'low-stock': 'stock baixo', dashboard: 'painel', customers: 'clientes', team: 'equipa', recipients: 'destinatários',
+  report: 'relatório', online: 'online', users: 'utilizadores', session: 'sessão', assign: 'atribuir', suggestions: 'sugestões',
+  categories: 'categorias', contacts: 'contactos', tags: 'tags', emails: 'emails', audience: 'audiência', cancel: 'cancelar',
+  all: 'todos', 'online-health': 'saúde dos pagamentos online', summary: 'resumo', profiles: 'perfis', permissions: 'permissões',
+  catalog: 'catálogo', 'shadow-report': 'relatório do modo sombra', unlock: 'desbloquear', notifyUsersByRole: 'notificar por perfil',
+  notifyShopkeepersOnOrder: 'notificar lojistas', config: 'configuração', ratings: 'avaliações', 'review-count': 'por rever',
+  withdrawals: 'levantar', refunds: 'reembolsar', cashouts: 'confirmar levantamento', admin: 'administração', test: 'teste',
+  'test-operation-logs-report': 'enviar teste', senders: 'remetentes', duplicate: 'duplicar', send: 'enviar', schedule: 'agendar',
+};
+
+/** "PATCH /orders/:id/status" → "Alterar · estado"; "GET /orders/:id" → "Ver detalhe" */
+function describe(method: string, base: string, sub: string): string {
+  const verb = VERB[method] || method;
+  const words = sub
+    .split('/')
+    .filter((w) => w && !w.startsWith(':'))
+    .map((w) => WORDS[w] || w.replace(/-/g, ' '));
+  if (words.length) return `${verb} · ${words.join(' ')}`;
+  const hasId = /:\w+/.test(sub);
+  if (method === 'GET') return hasId ? 'Ver detalhe' : 'Ver lista';
+  return hasId ? `${verb}` : `${verb} novo`;
+}
 
 /**
  * Perfis e permissões editáveis no admin (sem deploy).
@@ -90,7 +129,8 @@ export class PermissionsService implements OnApplicationBootstrap {
         out.push({
           key: PermissionsService.keyFor(ctrl, handler),
           area: AREA_LABEL[areaKey] || areaKey,
-          label: `${RequestMethod[method]} /${[base, sub].filter(Boolean).join('/')}`,
+          label: describe(RequestMethod[method], base, sub),
+          tech: `${RequestMethod[method]} /${[base, sub].filter(Boolean).join('/')}`,
           defaultRoles: [...roles].sort(),
         });
       }
