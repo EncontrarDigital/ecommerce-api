@@ -40,7 +40,7 @@ import { memoryStorage } from 'multer';
 import { DataSource } from 'typeorm';
 import { ReqUser } from '../../../auth/decorators/user.decorator';
 import { User } from '../../../users/models/user.entity';
-import { assertCanEditProduct } from '../product-ownership';
+import { assertCanEditProduct, resubmitIfRejected } from '../product-ownership';
 import { NotFoundError } from '../../../errors/not-found.error';
 import { PHOTO_PLACEHOLDER_PNG } from './photo-placeholder';
 import { Logger } from '@nestjs/common';
@@ -127,6 +127,7 @@ export class ProductPhotosController {
       size: file.size,
     };
     const product = await this.productPhotosService.addProductPhoto(id, fileDTO);
+    await resubmitIfRejected(this.db, id, user);
     invalidateMissingPhotos();
     return product;
   }
@@ -145,6 +146,7 @@ export class ProductPhotosController {
   ): Promise<Product> {
     await assertCanEditProduct(this.db, id, user);
     const product = await this.productPhotosService.deleteProductPhoto(id, photoId);
+    await resubmitIfRejected(this.db, id, user);
     invalidateMissingPhotos();
     return product;
   }
