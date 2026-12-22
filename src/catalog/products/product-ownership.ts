@@ -17,11 +17,14 @@ export async function assertCanEditProduct(db: DataSource, productId: number, us
   if (Number(row.owner) !== Number(user.id)) throw new ForbiddenException(['Este produto não é da sua loja']);
 }
 
-/** Lojista que volta a guardar um produto rejeitado: volta a pedir aprovação */
+/**
+ * Qualquer alteração feita por um lojista (dados, preço de compra, stock, fotos, atributos) volta a pedir
+ * aprovação à equipa Encontrar, também nos produtos já aprovados (decisão do produto, 2026-12-22).
+ */
 export async function resubmitIfRejected(db: DataSource, productId: number, user?: User | null): Promise<void> {
   if (!user || user.role !== Role.Sales) return;
   await db.query(
-    `UPDATE products SET approval_status = 'pending', rejection_reason = NULL WHERE id = $1 AND approval_status = 'rejected'`,
+    `UPDATE products SET approval_status = 'pending', rejection_reason = NULL WHERE id = $1 AND approval_status <> 'pending'`,
     [productId],
   );
 }
