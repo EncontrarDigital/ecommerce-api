@@ -302,6 +302,14 @@ export function describeLog(l: {
           changes: [],
         };
       }
+      // DELETE /notifications/token/:token — o admin retira o browser ao sair
+      if (a === 'delete' && l.details?.params?.token) {
+        return {
+          text: 'Desativou as notificações neste dispositivo (ao sair)',
+          system: true,
+          changes: [],
+        };
+      }
       if (a === 'update') {
         return {
           text: `Marcou como lida a notificação ${q(r.title) || id}`,
