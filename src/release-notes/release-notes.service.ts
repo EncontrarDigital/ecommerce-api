@@ -77,7 +77,7 @@ export class ReleaseNotesService {
     if (status === 'published' && !cur.items.length) throw new BadRequestException(['A nota não tem linhas']);
     if (status === 'published' && !cur.platforms.length) throw new BadRequestException(['Escolhe pelo menos uma plataforma']);
     await this.db.query(
-      `UPDATE release_notes SET status=$2, updated_at=now(), published_at = CASE WHEN $2 = 'published' THEN coalesce(published_at, now()) ELSE published_at END WHERE id=$1`,
+      `UPDATE release_notes SET status=$2::varchar, updated_at=now(), published_at = CASE WHEN $2::varchar = 'published' THEN coalesce(published_at, now()) ELSE published_at END WHERE id=$1`,
       [id, status],
     );
     return this.get(id);
@@ -195,7 +195,7 @@ export class ReleaseNotesService {
     const audience = platform === 'admin' ? 'team' : platform === 'partner' ? 'partner' : 'customer';
     if (audience === 'team' && !viewer?.id) return [];
     const notes = await this.db.query(
-      `SELECT * FROM release_notes WHERE status = 'published' AND $1 = ANY(platforms) ORDER BY published_at DESC LIMIT $2`,
+      `SELECT * FROM release_notes WHERE status = 'published' AND $1::text = ANY(platforms) ORDER BY published_at DESC LIMIT $2`,
       [platform, limit],
     );
     if (!notes.length) return [];
@@ -235,7 +235,7 @@ export class ReleaseNotesService {
     const who = this.viewerKey(viewer, device);
     if (!who) throw new BadRequestException(['sem identificação']);
     await this.db.query(
-      `INSERT INTO release_note_views (note_id, viewer) SELECT id, $2 FROM release_notes WHERE id = $1 AND status = 'published' ON CONFLICT DO NOTHING`,
+      `INSERT INTO release_note_views (note_id, viewer) SELECT id, $2::varchar FROM release_notes WHERE id = $1 AND status = 'published' ON CONFLICT DO NOTHING`,
       [id, who],
     );
     return { ok: true };
