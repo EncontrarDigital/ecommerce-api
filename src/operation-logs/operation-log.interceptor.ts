@@ -62,7 +62,7 @@ export class OperationLogInterceptor implements NestInterceptor {
           entityId: entityId ? entityId.toString() : undefined,
           details: {
             body: redactSecrets(request.body),
-            params: request.params,
+            params: redactSecrets(request.params),
             result: redactSecrets(result),
           },
         });

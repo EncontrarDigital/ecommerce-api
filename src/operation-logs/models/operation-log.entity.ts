@@ -20,9 +20,20 @@ export class OperationLog {
   @Column({ nullable: true })
   description?: string;
 
-  @Column({ type: 'json', nullable: true })
+  // Registos antigos gravaram o token do dispositivo nos params: esconde-o na leitura.
+  @Column({
+    type: 'json',
+    nullable: true,
+    transformer: {
+      to: (v: any) => v,
+      from: (v: any) =>
+        v?.params?.token && v.params.token !== '***'
+          ? { ...v, params: { ...v.params, token: '***' } }
+          : v,
+    },
+  })
   details: any;
 
   @CreateDateColumn()
   timestamp: Date;
-} 
+} 
