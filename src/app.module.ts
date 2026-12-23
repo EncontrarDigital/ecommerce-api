@@ -25,6 +25,7 @@ import { LocalFilesModule } from './local-files/local-files.module';
 import { ServiceErrorInterceptor } from './errors/service-error.interceptor';
 import { WishlistsModule } from './wishlists/wishlists.module';
 import { SettingsModule } from './settings/settings.module';
+import { ReleaseNotesModule } from './release-notes/release-notes.module';
 import { PlatformStatusModule } from './platform-status/platform-status.module';
 import { SuperAdminModule } from './super-admin/super-admin.module';
 import { schema } from './config/configuration.schema';
@@ -105,6 +106,7 @@ import { ShopPortalModule } from './shop-portal/shop-portal.module';
     UsersModule,
     SettingsModule,
     PlatformStatusModule,
+    ReleaseNotesModule,
     SuperAdminModule,
     LocalFilesModule,
     CatalogModule,

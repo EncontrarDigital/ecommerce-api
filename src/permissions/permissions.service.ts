@@ -43,7 +43,7 @@ const AREA_LABEL: Record<string, string> = {
   CashoutsAdmin: 'Levantamentos e reembolsos WiPay', Categories: 'Categorias', Categorization: 'Categorizar produtos',
   CategoryPhotos: 'Imagens das categorias', Chat: 'Chatbot', Codes: 'Códigos', Communications: 'Comunicação (email e contactos)',
   Dashboard: 'Dashboard', DeliveryMethods: 'Métodos de entrega', DeliverySettings: 'Entregas', Export: 'Exportar dados',
-  Faqs: 'FAQs', Import: 'Importar dados', Notifications: 'Notificações', OperationLog: 'Registo de operações',
+  Faqs: 'FAQs', ReleaseNotes: 'Notas de versão', Import: 'Importar dados', Notifications: 'Notificações', OperationLog: 'Registo de operações',
   OperationLogsReport: 'Relatório de operações', OrderImport: 'Importar encomendas', Orders: 'Encomendas', Pages: 'Páginas',
   PaymentMethods: 'Métodos de pagamento', PaymentsAdmin: 'Pagamentos online', Permissions: 'Perfis e permissões',
   PlatformStatus: 'Estado da plataforma', ProductApproval: 'Aprovação de produtos', ProductPhotos: 'Fotos de produtos',
