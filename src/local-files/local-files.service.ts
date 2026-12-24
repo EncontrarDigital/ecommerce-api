@@ -220,12 +220,19 @@ export class LocalFilesService {
    * Imagem de catálogo/app numa pasta do bucket (convenção dos scripts: <pasta>/<timestamp>-<nome>.<ext>).
    * PNG/WebP/SVG/GIF → PNG (mantém transparência), resto → JPEG; lado maior até maxSize px.
    */
-  async uploadImage(file: FileDTO, folder: 'categories' | 'splash', name: string, maxSize = 1024): Promise<string> {
-    const transparent = /png|webp|svg|gif/i.test(file.mimetype);
+  async uploadImage(
+    file: FileDTO,
+    folder: 'categories' | 'splash' | 'campaigns',
+    name: string,
+    maxSize = 1024,
+    format: 'auto' | 'jpeg' = 'auto',
+  ): Promise<string> {
+    // Emails: sempre JPEG (fica muito mais leve que PNG para flyers)
+    const transparent = format === 'auto' && /png|webp|svg|gif/i.test(file.mimetype);
     const image = sharp(file.buffer).rotate().resize(maxSize, maxSize, { fit: 'inside', withoutEnlargement: true });
     const buffer = transparent
       ? await image.png({ compressionLevel: 9 }).toBuffer()
-      : await image.flatten({ background: '#ffffff' }).jpeg({ quality: 90, mozjpeg: true }).toBuffer();
+      : await image.flatten({ background: '#ffffff' }).jpeg({ quality: format === 'jpeg' ? 84 : 90, mozjpeg: true }).toBuffer();
     const extension = transparent ? 'png' : 'jpeg';
     const safeName =
       (name || 'imagem')

@@ -25,6 +25,7 @@ import {
   COMMUNICATIONS_CONFIG,
   CommunicationsConfig,
 } from './communications.config';
+import { SenderIdentity } from './models/sender-identity.entity';
 import { CampaignDto, CampaignListQueryDto } from './dto/campaigns.dto';
 import { EmailsService } from './emails.service';
 import {
@@ -103,6 +104,8 @@ export class CampaignsService {
     private readonly fcm: FcmService,
     private readonly emails: EmailsService,
     private readonly settings: SettingsService,
+    @InjectRepository(SenderIdentity)
+    private readonly senders: Repository<SenderIdentity>,
   ) {}
 
   // ---------- CRUD ----------
@@ -365,8 +368,10 @@ export class CampaignsService {
       else if (blockedRecipients([user.email.toLowerCase()], allowed).length)
         result.email = 'not allowed in this environment';
       else {
+        const sender = await this.senderInfo();
         const r = await this.resend.send({
-          from: await this.campaignSender(),
+          from: sender.from,
+          replyTo: sender.replyTo || undefined,
           to: [user.email],
           subject: `[Teste] ${c.emailSubject}`,
           html: campaignEmailHtml({ html: c.emailHtml, preheader: c.emailPreheader }),
@@ -444,6 +449,16 @@ export class CampaignsService {
       { status: DeliveryStatus.Cancelled },
     );
     return c;
+  }
+
+  /** Remetente das campanhas e o endereço de resposta (do remetente registado com o mesmo email) */
+  async senderInfo(): Promise<{ from: string; replyTo: string | null }> {
+    const from = await this.campaignSender();
+    const email = (from.match(/<([^>]+)>/)?.[1] || from).trim().toLowerCase();
+    const identity = this.senders
+      ? await this.senders.findOne({ where: { email, active: true } }).catch(() => null)
+      : null;
+    return { from, replyTo: identity?.replyTo || null };
   }
 
   private async campaignSender(): Promise<string> {
@@ -753,7 +768,7 @@ export class CampaignsService {
   private async runEmail(c: Campaign): Promise<number> {
     const batch = await this.claim(c.id, CampaignChannel.Email, EMAIL_BATCH);
     if (!batch.length) return 0;
-    const from = await this.campaignSender();
+    const { from, replyTo } = await this.senderInfo();
     const reason =
       c.audience.type === 'contacts'
         ? 'Recebeste este email porque estás na lista de contactos da Encontrar Shopping.'
@@ -768,6 +783,7 @@ export class CampaignsService {
       )}`;
       return {
         from,
+        replyTo: replyTo || undefined,
         to: [d.email],
         subject: c.emailSubject,
         html: campaignEmailHtml({
