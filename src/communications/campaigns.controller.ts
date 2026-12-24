@@ -98,6 +98,12 @@ export class CampaignsController {
     return this.campaigns.create(body, user);
   }
 
+  /** Cria um rascunho novo com o conteúdo desta campanha */
+  @Post(':id/duplicate')
+  duplicate(@Param('id', ParseIntPipe) id: number, @ReqUser() user: User) {
+    return this.campaigns.duplicate(id, user);
+  }
+
   @Patch(':id')
   update(@Param('id', ParseIntPipe) id: number, @Body() body: CampaignDto) {
     return this.campaigns.update(id, body);

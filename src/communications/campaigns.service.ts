@@ -148,6 +148,28 @@ export class CampaignsService {
     return this.repo.save(c);
   }
 
+  /** Novo rascunho com o mesmo conteúdo (para reenviar uma campanha já enviada) */
+  async duplicate(id: number, user: User): Promise<Campaign> {
+    const src = await this.get(id);
+    const base = (src.name || 'Campanha').replace(/ \(cópia( \d+)?\)$/, '');
+    return this.create(
+      {
+        name: `${base} (cópia)`.slice(0, 160),
+        kind: src.kind,
+        channels: [...(src.channels || [])],
+        audience: JSON.parse(JSON.stringify(src.audience || { type: 'customers' })),
+        link: JSON.parse(JSON.stringify(src.link || { type: 'none' })),
+        pushTitle: src.pushTitle,
+        pushBody: src.pushBody,
+        pushImageUrl: src.pushImageUrl,
+        emailSubject: src.emailSubject,
+        emailPreheader: src.emailPreheader,
+        emailHtml: src.emailHtml,
+      },
+      user,
+    );
+  }
+
   async update(id: number, dto: CampaignDto): Promise<Campaign> {
     const c = await this.get(id);
     if (!EDITABLE.includes(c.status)) throw bad('campaign already sent');
