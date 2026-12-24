@@ -358,9 +358,12 @@ export class CampaignsService {
             data: pushData(c.id, c.link),
           },
         );
+        const errors = [...new Set((r || []).filter((x) => !x.ok).map((x) => x.error || 'erro'))];
+        if (errors.length) this.logger.warn(`Teste de push da campanha ${c.id}: ${errors.join(' | ')}`);
         result.push = !r
           ? 'push not configured'
-          : `${r.filter((x) => x.ok).length}/${tokens.length} devices`;
+          : `${r.filter((x) => x.ok).length}/${tokens.length} devices` +
+            (errors.length ? ` (${errors.join('; ').slice(0, 200)})` : '');
       }
     }
     if (c.channels.includes(CampaignChannel.Email)) {
