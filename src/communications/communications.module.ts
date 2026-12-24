@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { FcmService } from '../notifications/fcm.service';
 import { Notification } from '../notifications/models/notification.entity';
 import { SettingsModule } from '../settings/settings.module';
+import { LocalFilesModule } from '../local-files/local-files.module';
 import { User } from '../users/models/user.entity';
 import {
   communicationsConfigFactory,
@@ -40,6 +41,7 @@ import { SendersService } from './senders.service';
       User,
     ]),
     SettingsModule,
+    LocalFilesModule,
   ],
   providers: [
     {

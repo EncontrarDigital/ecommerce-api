@@ -11,7 +11,13 @@ import {
   Patch,
   Post,
   Query,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
+import { assertImage } from '../catalog/categories/category-photos/category-photos.controller';
+import { LocalFilesService } from '../local-files/local-files.service';
 import { ApiTags } from '@nestjs/swagger';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { ReqUser } from '../auth/decorators/user.decorator';
@@ -39,7 +45,32 @@ import {
 // por agora só o super admin; os outros recebem 404
 @SuperAdminOnly()
 export class CampaignsController {
-  constructor(private readonly campaigns: CampaignsService) {}
+  constructor(
+    private readonly campaigns: CampaignsService,
+    private readonly files: LocalFilesService,
+  ) {}
+
+  /** Remetente usado nas campanhas (mostrado no editor) */
+  @Get('sender')
+  sender() {
+    return this.campaigns.senderInfo();
+  }
+
+  /** Imagem para o corpo do email: JPEG até 1200 px, devolve o endereço público */
+  @Post('images')
+  @HttpCode(200)
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } }))
+  async uploadImage(@UploadedFile() file: Express.Multer.File) {
+    assertImage(file);
+    const path = await this.files.uploadImage(
+      { fieldname: file.fieldname, originalname: file.originalname, mimetype: file.mimetype, buffer: file.buffer, size: file.size },
+      'campaigns',
+      file.originalname.replace(/\.[^.]+$/, ''),
+      1200,
+      'jpeg',
+    );
+    return { path, url: this.files.publicUrl(path) };
+  }
 
   @Get()
   list(@Query() query: CampaignListQueryDto) {
